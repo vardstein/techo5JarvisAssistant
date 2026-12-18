@@ -576,72 +576,140 @@ by hand.
 The automations above only know English sentences. On a German voice pipeline, "Stell einen
 Wecker für 15 Minuten" matches none of Home Assistant's own sentences either, so it goes to the AI
 agent, if there is one. An agent can answer "Wecker steht auf 15 Minuten" without setting anything.
+From Genbu Assistant 1.4.20 the agent gets an alarm tool for that at a Show, and a claim with no tool
+behind it is taken back ([genbu-assistant.md](genbu-assistant.md#alarms-and-reminders-genbu-296)).
 This one answers the German sentences itself. For it to run before the agent, the pipeline needs
 **Prefer handling commands locally** on (Settings > Voice assistants > your assistant).
 
 The installer's voice extras set it up as `jarvis_local_wecker` when an Assist pipeline speaks
-German. The YAML below is the same automation, for a house set up by hand.
+German. The YAML below is the same automation, for a house set up by hand. With an English pipeline
+it sets up `jarvis_local_alarm_en`, which takes the same in English: "Wake me up tomorrow at 7 am",
+"Remind me to call mum at 6 pm", "Remind me in 20 minutes to take out the bins".
 
 It takes a time of day ("um 7 Uhr 30", "auf 7:30", "um halb 8", "um 9 Uhr abends") or a length of time
 ("für 15 Minuten", "in einer halben Stunde", "in 2 Stunden"). A length of time becomes a one-off
 alarm at that time from now, so it shows up as the Wecker on the clock and in Home Assistant's
-next-alarm sensor. For a countdown that the timer card shows, say "Timer" instead: "Stell einen Timer
-für 15 Minuten" is one of Home Assistant's own sentences.
+next-alarm sensor. "Weck mich morgen um 7" sets it for tomorrow, also when 7 is still to come today.
+For a countdown that the timer card shows, say "Timer" instead: "Stell einen Timer für 15 Minuten" is
+one of Home Assistant's own sentences.
+
+"Erinnere mich in 20 Minuten an die Wäsche", "Erinnere mich an die Wäsche um 18 Uhr" or "Stell mir eine
+Erinnerung auf 7 Uhr" set a reminder on the Show instead, with what to remember as its label (up to 60
+characters, "Erinnerung" when nothing was said). The Show keeps alarms and reminders to the minute, so a
+time from now is rounded up to the next whole minute. Less than a minute ("Weck mich in 10 Sekunden")
+starts a timer on the Show and says so. Voice extras set up before GENBU-296 read "in 10 Sekunden" as 10
+o'clock; run the installer again to replace them.
 
 ```yaml
 alias: Genbu - Wecker
 triggers:
-  - trigger: conversation
-    command:
-      - "(stell|stelle) [mir] [einen|den|meinen] wecker (auf|für|um|in) {when}"
-      - "(weck|wecke) mich [bitte] (um|in) {when}"
-      - "wecker (auf|für|um|in) {when}"
+- trigger: conversation
+  command:
+  - (stell|stelle|setz|setze) [mir] [ein|einen|den|meinen] wecker [morgen|heute] [früh] (auf|für|um|in) {when}
+  - (weck|wecke|weg) mich [bitte] [morgen|heute] [früh] (um|in) {when}
+  - wecker [morgen|heute] [früh] (auf|für|um|in) {when}
+- trigger: conversation
+  id: reminder
+  command:
+  - (erinner|erinnere) mich [bitte] (in|um) {when} (an|daran) {what}
+  - (erinner|erinnere) mich [bitte] (an|daran) {what} (in|um) {when}
+  - (erinner|erinnere) mich [bitte] [daran] (in|um) {when}
+  - (stell|stelle|setz|setze) [mir] [eine] erinnerung (auf|für|um|in) {when}
 actions:
-  - variables:
-      techo5: >-
-        {{ trigger.device_id is not none and
-           device_entities(trigger.device_id) | select('search', 'stop_alarm') | list | count > 0 }}
-      node: >-
-        {{ device_attr(trigger.device_id, 'name') | lower | regex_replace('[^a-z0-9]+', '_')
-           | regex_replace('^_+|_+$', '') if techo5 else '' }}
-      spoken: "{{ (trigger.slots.when | default('')) | lower | replace('.', ':') | trim }}"
-      nums: "{{ spoken | regex_findall('[0-9]{1,2}') | map('int') | list }}"
-      length: "{{ spoken is search('minute|stunde') }}"
-      # A length of time in minutes, or -1 when none was heard.
-      minutes: >-
-        {%- if spoken is search('halben? stunde') -%}30
-        {%- elif not nums and 'stunde' in spoken -%}60
-        {%- elif not nums -%}-1
-        {%- elif 'stunde' in spoken -%}{{ nums[0] * 60 + (nums[1] if nums | count > 1 else 0) }}
-        {%- else -%}{{ nums[0] }}{%- endif -%}
-      half: "{{ spoken is search('halb') }}"
-      evening: "{{ spoken is search('abend|nachmittag|nachts') }}"
-      h: "{{ (nums[0] - 1 if half else nums[0]) if nums else -1 }}"
-      m: "{{ 30 if half else (nums[1] if nums | count > 1 else 0) }}"
-      hh: "{{ h + 12 if evening and 0 <= h < 12 else h }}"
-      # Rounded to the nearest minute, so "für 1 Minute" doesn't ring a few seconds later.
-      at: >-
-        {%- if length -%}{{ (now() + timedelta(minutes=minutes | int, seconds=30)).strftime('%H:%M') }}
-        {%- else -%}{{ '%02d:%02d' | format(hh | int, m | int) }}{%- endif -%}
-  - choose:
-      - conditions: "{{ not techo5 }}"
-        sequence:
-          - set_conversation_response: "Sag das bitte dem Gerät, auf dem der Wecker klingeln soll."
-      - conditions: "{{ length and not (1 <= minutes | int <= 1440) }}"
-        sequence:
-          - set_conversation_response: "Wie lange? Das habe ich nicht verstanden."
-      - conditions: "{{ not length and (h < 0 or hh > 23 or m > 59) }}"
-        sequence:
-          - set_conversation_response: "Für wann? Die Uhrzeit habe ich nicht verstanden."
-    default:
-      - action: "esphome.{{ node }}_alarm_set"
-        data:
-          time: "{{ at }}"
-          days: once
-          label: Wecker
-      - set_conversation_response: >-
-          {%- if length -%}Wecker klingelt in {{ minutes }} {{ 'Minute' if minutes | int == 1 else 'Minuten' }}, um {{ at }} Uhr.
-          {%- else -%}Wecker steht auf {{ at }} Uhr.{%- endif -%}
+- variables:
+    techo5: >-
+      {{ trigger.device_id is not none and device_entities(trigger.device_id) | select('search', 'stop_alarm') |
+      list | count > 0 }}
+    node: >-
+      {{ device_attr(trigger.device_id, 'name') | lower | regex_replace('[^a-z0-9]+', '_') | regex_replace('^_+|_+$',
+      '') if techo5 else '' }}
+    spoken: >-
+      {%- set words = {'ein': 1, 'zwei': 2, 'drei': 3, 'vier': 4, 'fünf': 5, 'sechs': 6, 'sieben': 7, 'acht': 8,
+      'neun': 9, 'null': 0, 'eins': 1, 'eine': 1, 'einer': 1, 'einem': 1, 'einen': 1, 'zwo': 2, 'zehn': 10, 'elf':
+      11, 'zwölf': 12, 'dreizehn': 13, 'vierzehn': 14, 'fünfzehn': 15, 'sechzehn': 16, 'siebzehn': 17, 'achtzehn':
+      18, 'neunzehn': 19, 'zwanzig': 20, 'einundzwanzig': 21, 'zweiundzwanzig': 22, 'dreiundzwanzig': 23, 'vierundzwanzig':
+      24, 'fünfundzwanzig': 25, 'sechsundzwanzig': 26, 'siebenundzwanzig': 27, 'achtundzwanzig': 28, 'neunundzwanzig':
+      29, 'dreißig': 30, 'einunddreißig': 31, 'zweiunddreißig': 32, 'dreiunddreißig': 33, 'vierunddreißig': 34,
+      'fünfunddreißig': 35, 'sechsunddreißig': 36, 'siebenunddreißig': 37, 'achtunddreißig': 38, 'neununddreißig':
+      39, 'dreissig': 30, 'einunddreissig': 31, 'zweiunddreissig': 32, 'dreiunddreissig': 33, 'vierunddreissig':
+      34, 'fünfunddreissig': 35, 'sechsunddreissig': 36, 'siebenunddreissig': 37, 'achtunddreissig': 38, 'neununddreissig':
+      39, 'vierzig': 40, 'einundvierzig': 41, 'zweiundvierzig': 42, 'dreiundvierzig': 43, 'vierundvierzig': 44,
+      'fünfundvierzig': 45, 'sechsundvierzig': 46, 'siebenundvierzig': 47, 'achtundvierzig': 48, 'neunundvierzig':
+      49, 'fünfzig': 50, 'einundfünfzig': 51, 'zweiundfünfzig': 52, 'dreiundfünfzig': 53, 'vierundfünfzig': 54,
+      'fünfundfünfzig': 55, 'sechsundfünfzig': 56, 'siebenundfünfzig': 57, 'achtundfünfzig': 58, 'neunundfünfzig':
+      59} -%}{%- set ns = namespace(out=[]) -%}{%- for w in ((trigger.slots.when | default('')) | string | lower
+      | replace('.', ':')).split() -%}{%- set ns.out = ns.out + [words.get(w | trim(',:;!?'), w) | string] -%}{%-
+      endfor -%}{{ ns.out | join(' ') }}
+    nums: '{{ spoken | regex_findall(''[0-9]{1,2}'') | map(''int'') | list }}'
+    short: '{{ spoken is search(''sekunde'') }}'
+    secs: >-
+      {%- if not nums -%}-1{%- elif nums | count > 1 and spoken is search('minute') -%}{{ nums[0] * 60 + nums[1]
+      }}{%- else -%}{{ nums[0] }}{%- endif -%}
+    length: '{{ spoken is search(''minute|stunde'') and spoken is not search(''sekunde'') }}'
+    minutes: >-
+      {%- if spoken is search('dreiviertel ?stunde') -%}45{%- elif spoken is search('viertel ?stunde') -%}15{%-
+      elif spoken is search('anderthalb|eineinhalb') and 'stunde' in spoken -%}90{%- elif spoken is search('halben?
+      stunde') -%}30{%- elif not nums and 'stunde' in spoken -%}60{%- elif not nums -%}-1{%- elif 'stunde' in spoken
+      -%}{{ nums[0] * 60 + (nums[1] if nums | count > 1 else 0) }}{%- else -%}{{ nums[0] }}{%- endif -%}
+    half: '{{ spoken is search(''halb'') }}'
+    before: '{{ spoken is search(''viertel? vor|dreiviertel'') }}'
+    past: '{{ spoken is search(''viertel nach|vierte nacht'') }}'
+    evening: '{{ spoken is search(''abend|nachmittag|nachts'') }}'
+    h: '{{ (nums[0] - 1 if half or before else nums[0]) if nums else -1 }}'
+    m: >-
+      {{ 30 if half else 45 if before else 15 if past else (nums[1] if nums | count > 1 else 0) }}
+    hh: '{{ h + 12 if evening and 0 <= h < 12 else h }}'
+    at: >-
+      {%- if short -%}{%- set t = now() + timedelta(seconds=secs | int) -%}{{ (t + timedelta(minutes=1 if t.second
+      or t.microsecond else 0)).strftime('%H:%M') }}{%- elif length -%}{{ (now() + timedelta(minutes=minutes | int,
+      seconds=30)).strftime('%H:%M') }}{%- else -%}{{ '%02d:%02d' | format(hh | int, m | int) }}{%- endif -%}
+    what: '{{ ((trigger.slots.what | default('''', true)) | string | trim)[:60] }}'
+    days: >-
+      {{ 'tomorrow' if trigger.id != 'reminder' and not short and not length and (trigger.sentence | default('')
+      | lower) is search('\\b(morgen|tomorrow)\\b') else 'once' }}
+- choose:
+  - conditions: '{{ not techo5 }}'
+    sequence:
+    - set_conversation_response: Sag das bitte dem Gerät, auf dem der Wecker klingeln soll.
+  - conditions: '{{ short and not (1 <= secs | int < 86400) }}'
+    sequence:
+    - set_conversation_response: Das habe ich nicht verstanden. Wie lange?
+  - conditions: '{{ length and not (1 <= minutes | int <= 1440) }}'
+    sequence:
+    - set_conversation_response: Das habe ich nicht verstanden. Wie lange?
+  - conditions: '{{ not short and not length and (h < 0 or hh > 23 or m > 59) }}'
+    sequence:
+    - set_conversation_response: Die Uhrzeit habe ich nicht verstanden. Für wann?
+  - conditions: '{{ short and secs | int < 60 }}'
+    sequence:
+    - action: esphome.{{ node }}_timer_start
+      data:
+        duration: '{{ secs }} seconds'
+        label: '{{ (what or ''Erinnerung'') if trigger.id == ''reminder'' else ''Wecker'' }}'
+      response_variable: started
+    - set_conversation_response: >-
+        Das ist unter einer Minute, also läuft ein Timer. Er klingelt in {{ secs }} {{ 'Sekunde' if secs | int ==
+        1 else 'Sekunden' }}.
+  - conditions: '{{ trigger.id == ''reminder'' }}'
+    sequence:
+    - action: esphome.{{ node }}_reminder_set
+      data:
+        time: '{{ at }}'
+        days: once
+        label: '{{ (what or ''Erinnerung'') if trigger.id == ''reminder'' else ''Wecker'' }}'
+      response_variable: done
+    - set_conversation_response: >-
+        {%- if what -%}Erinnerung um {{ at }} Uhr: {{ what }}.{%- else -%}Ich erinnere dich um {{ at }} Uhr.{%-
+        endif -%}
+  default:
+  - action: esphome.{{ node }}_alarm_set
+    data:
+      time: '{{ at }}'
+      days: '{{ days }}'
+      label: Wecker
+  - set_conversation_response: >-
+      {%- if length -%}Wecker klingelt in {{ minutes }} {{ 'Minute' if minutes | int == 1 else 'Minuten' }}, um
+      {{ at }} Uhr.{%- else -%}Wecker steht auf {{ 'morgen ' if days == 'tomorrow' }}{{ at }} Uhr.{%- endif -%}
 mode: queued
 ```
 

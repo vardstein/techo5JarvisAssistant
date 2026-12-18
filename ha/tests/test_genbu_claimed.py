@@ -75,6 +75,21 @@ def test_what_counts_as_a_switch_command():
         assert not claims.COMMAND.search(asked) or claims.QUESTION.match(asked), asked
 
 
+def test_what_counts_as_an_alarm_request():
+    """GENBU-296: the model said an alarm was set when it had no way to set one."""
+    for asked in ("Stell mir einen Wecker auf 7 Uhr", "Weck mich morgen um halb sieben", "Erinnere mich in 10 Sekunden",
+                  "Timer 5 Minuten", "Wake me up at 7", "Remind me to call mum at 6", "Set an alarm for 7"):
+        assert claims.COMMAND.search(asked) and not claims.QUESTION.match(asked), asked
+        assert claims.correction(asked, "de") == claims.ALARM_CORRECTION["de"], asked
+    assert claims.correction("Mach das Licht an", "en") == claims.CORRECTION["en"]
+    for said in ("Wecker gestellt.", "Okay, dein Wecker für 7 Uhr ist gesetzt.", "Ich wecke dich um 7.",
+                 "Timer auf 10 Minuten.", "Your alarm is set for 7.", "I'll remind you in 10 seconds.",
+                 "Erinnerung in 10 Minuten."):
+        assert claims.CLAIM.search(said), said
+    for said in ("Wann soll der Wecker klingeln?", "Für welche Uhrzeit?", "I can set alarms on a Show."):
+        assert not claims.CLAIM.search(said) or claims.HONEST.search(said), said
+
+
 async def test_a_switch_it_never_ran_is_taken_back(hass: HomeAssistant):
     model = await setup(hass)
     # Both from the ticket: no tool ran, and nothing changed.
@@ -87,6 +102,20 @@ async def test_a_switch_it_never_ran_is_taken_back(hass: HomeAssistant):
     assert speech(await say(hass, "Mach das Licht im Bad an, bitte nicht")) == "Ich habe nichts geschaltet."
     model.reply = "The light is now on."
     assert speech(await say(hass, "Turn on the light", language="en")) == "I didn't switch anything."
+
+
+async def test_an_alarm_it_never_set_is_taken_back(hass: HomeAssistant):
+    model = await setup(hass)
+    model.reply = "Alles klar, dein Wecker ist auf 7 Uhr gestellt."
+    result = await say(hass, "Stell mir einen Wecker auf 7 Uhr")
+    assert speech(result) == claims.ALARM_CORRECTION["de"]
+    assert last(hass, result)[-1] == ("assistant", claims.ALARM_CORRECTION["de"])
+    model.reply = "I'll remind you in 10 seconds."
+    assert speech(await say(hass, "Remind me in 10 seconds", language="en")) == claims.ALARM_CORRECTION["en"]
+    # One the tool set stays as it is.
+    model.tool = True
+    model.reply = "Dein Wecker ist auf 7 Uhr gestellt."
+    assert speech(await say(hass, "Stell mir einen Wecker auf 7 Uhr")) == model.reply
 
 
 async def test_a_switch_that_ran_questions_and_honest_replies_are_left_alone(hass: HomeAssistant):

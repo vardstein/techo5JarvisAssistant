@@ -515,11 +515,12 @@ What happens with the answers:
        the [volume](voice-setup.md#volume-the-music-or-the-show) blueprint with an automation from it,
        "Wo sind wir?", "Wie warm ist es in der Küche?" (each room's temperature sensor, or "draußen"
        from the weather), "Wie wird das Wetter morgen?", and "Stell einen Wecker auf 7 Uhr" or "Weck
-       mich in 20 Minuten", which sets the alarm on the Show that was asked. English ones, the same
+       mich in 20 Minuten", which sets the alarm on the Show that was asked, and "Erinnere mich in 20
+       Minuten an die Wäsche", a reminder on that Show (a time under a minute starts a timer there). English ones, the same
        pieces with `_en` at the end of their ids and their own volume blueprint
        (`volume-where-the-music-is-en.yaml`): "Where are we?", "How warm is it in the kitchen?",
        "What's the weather like tomorrow?", "Set an alarm for 7 am", "Wake me up in 20 minutes",
-       "Install the updates". A house with both pipelines gets both sets;
+       "Remind me to call mum at 6 pm", "Install the updates". A house with both pipelines gets both sets;
      - with Music Assistant in Home Assistant as well, music by voice without the model: "Spiel
        Musik", "Spiel was Ruhiges", "Musik von Queen", "Hör Radio FFH", or in English "Play some
        music", "Play something calm", "Play music by Queen", "Play Radio Bob". Both languages use

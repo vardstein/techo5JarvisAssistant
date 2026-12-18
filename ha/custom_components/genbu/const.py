@@ -25,6 +25,11 @@ CONF_AGENT = "conversation_agent"  # the agent Genbu's own answers through; with
 RECIPE_ENTITY = "sensor.genbu_recipe"  # the recipe last found, which the recipe page shows
 NEW_RECIPE = f"{DOMAIN}_recipe"  # dispatcher signal: a recipe was found
 SHOW_RECIPE = "recipe_show"  # the Show's ESPHome action that puts the recipe page up
+# The Show's own alarm actions, which genbu__alarm calls (GENBU-296)
+SHOW_ALARM_SET = "alarm_set"
+SHOW_REMINDER_SET = "reminder_set"
+SHOW_TIMER_START = "timer_start"
+SHOW_ALARMS_LIST = "alarms_list"
 # Which Show answers a wake word several heard (GENBU-224, race.py): what a Show fires when it heard one,
 # its action that makes it wait for a verdict, and the one that gives it.
 WAKE_EVENT = "esphome.genbu_wake"

@@ -6,7 +6,9 @@ genbu_unbacked_claim with what was asked and what was said. Home Assistant's own
 ones are left out; they do what they say.
 
 Under Genbu Assistant the claim is also taken back (GENBU-255): conversation.py checks each finished turn
-with to_correct and says CORRECTION after the model's reply. The event then has corrected set.
+with to_correct and says correction() after the model's reply. The event then has corrected set. An alarm,
+reminder or timer that was asked for and only claimed gets ALARM_CORRECTION instead (GENBU-296): the model
+had no way to set an alarm and said "Wecker gestellt" anyway, and "Ich habe nichts geschaltet" didn't fit.
 
 Home Assistant tells subscribers about every user turn, but not when a new conversation's model reply
 lands, so the finished turn is read from the stored chat log once it is there."""
@@ -46,7 +48,11 @@ CLAIM = re.compile(
     r"|heruntergedreht|eingestellt|gestellt|erledigt)\b"
     r"|^läuft\b"
     r"|\b(turned|switched) (on|off)\b|\b(is|are) (now )?(on|off|open|closed)\b"
-    r"|\b(paused|stopped|started|dimmed|done)\b",
+    r"|\b(paused|stopped|started|dimmed|done)\b"
+    # "Timer auf 5 Minuten.", "Wecker um 7 Uhr.", "Ich wecke dich um 7.", "Alarm set for 7." (GENBU-296)
+    r"|\b(wecker|timer|erinnerung|alarm|reminder)\b[^.?!]*\b(auf|für|um|in|for|at)\b[^.?!]*\d"
+    r"|\bich (wecke|erinnere) dich\b|\bgesetzt\b|\bi'?ll (wake|remind) you\b"
+    r"|\b(is|are|'s|been) set\b|\bi('ve| have) set\b|\bset (for|to)\b",
     re.IGNORECASE)
 # Words that ask for something to be switched: "Bett einschalten.", "Mach das Licht im Bad an",
 # "Turn off the light". A question about how things are isn't one: the model may answer it from what it knows.
@@ -55,14 +61,26 @@ COMMAND = re.compile(
     r"|\b(mach|mache|schalt|schalte|dreh|drehe|knips|knipse)\b.*\b(an|aus|ein|auf|zu|hoch|runter)\b"
     r"|\b(öffne|schließ|schließe|dimm|dimme|pausier|pausiere|stopp|stoppe)\b"
     r"|\b(an|aus)\W*$"
-    r"|\b(turn|switch|put)\b.*\b(on|off)\b|^\W*(please )?(open|close|dim|lock|unlock|pause|stop|resume)\b",
+    r"|\b(turn|switch|put)\b.*\b(on|off)\b|^\W*(please )?(open|close|dim|lock|unlock|pause|stop|resume)\b"
+    # "Stell mir einen Wecker", "Weck mich um 7", "Remind me in 10 seconds" (GENBU-296)
+    r"|\b(weck|wecke|erinner|erinnere|wake|remind)\b|\b(wecker|timer|erinnerung|alarm|reminder)\b",
     re.IGNORECASE)
+# A request about an alarm, a reminder or a timer, which gets ALARM_CORRECTION.
+ALARM = re.compile(r"\b(wecker|weck|wecke|timer|erinner\w*|alarm|reminder|remind|wake)\b", re.IGNORECASE)
 QUESTION = re.compile(r"^\W*(ist|sind|was|wie|wo|wer|wann|warum|welche\w*|is|are|what|how|where|who|when|why|"
                       r"which|do|does)\b", re.IGNORECASE)
 # A reply that asks back or says it didn't or can't is left as it is.
 HONEST = re.compile(r"\?|\b(nicht|nichts|kein\w*|kann|konnte|leider|not|nothing|can't|cannot|couldn't|unable"
                     r"|sorry)\b", re.IGNORECASE)
 CORRECTION = {"de": "Ich habe nichts geschaltet.", "en": "I didn't switch anything."}
+ALARM_CORRECTION = {"de": "Ich habe nichts gestellt, da klingelt also nichts.",
+                    "en": "I didn't set anything, so nothing will ring."}
+CORRECTIONS = {*CORRECTION.values(), *ALARM_CORRECTION.values()}
+
+
+def correction(asked: str, lang: str) -> str:
+    """What takes the claim back: the alarm words for a request about an alarm, reminder or timer."""
+    return (ALARM_CORRECTION if ALARM.search(asked) else CORRECTION)[lang]
 
 
 def claim(turn: list) -> Any:
@@ -70,7 +88,7 @@ def claim(turn: list) -> Any:
     if any(c.role == "tool_result" or (c.role == "assistant" and c.tool_calls) for c in turn):
         return None
     said = next((c for c in reversed(turn) if c.role == "assistant" and c.content
-                 and c.content not in CORRECTION.values()), None)
+                 and c.content not in CORRECTIONS), None)
     if said is None or said.agent_id in LOCAL_AGENTS or not CLAIM.search(said.content.strip()):
         return None
     return said
@@ -97,9 +115,9 @@ def unbacked(contents: list, asked_at: Any) -> tuple[bool, tuple[str, str, str] 
 
 
 def corrected(contents: list, asked_at: Any) -> bool:
-    """Whether Genbu said CORRECTION in the turn asked at asked_at."""
+    """Whether Genbu took the claim back in the turn asked at asked_at."""
     start = next((i for i, c in enumerate(contents) if c.role == "user" and c.created == asked_at), len(contents))
-    return any(c.role == "assistant" and c.content in CORRECTION.values() for c in contents[start + 1:])
+    return any(c.role == "assistant" and c.content in CORRECTIONS for c in contents[start + 1:])
 
 
 @callback
