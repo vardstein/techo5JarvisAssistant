@@ -948,7 +948,8 @@ class ClockTests(unittest.TestCase):
     def test_wie_viel_uhr_ist_das_is_caught(self):
         commands = kit.clock()["triggers"][0]["command"]
         for heard in ("wie viel uhr ist das", "wie viel uhr ist es", "wieviel uhr haben wir", "wie spät ist es jetzt",
-                      "wie spät ist das", "was ist die uhrzeit"):
+                      "wie spät ist das", "was ist die uhrzeit", "wie spät haben wir es", "welche uhrzeit ist es",
+                      "sag mir die uhrzeit"):
             self.assertTrue(any(_hassil_match(c, heard) for c in commands), heard)
         for heard in ("timer auf zehn minuten", "wie viel uhr ist es in tokio"):
             self.assertFalse(any(_hassil_match(c, heard) for c in commands), heard)

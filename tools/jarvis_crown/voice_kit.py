@@ -248,8 +248,11 @@ def clock() -> dict:
             # "Ey, wie spät isses" is how it is said at home (GENBU-298).
             "[(ey|hey|sag mal|sag mir)] (wie viel|wieviel|wie viele) uhr [ist|isses|ists|hat|haben] [es|das|wir] "
             "[gerade|jetzt]",
-            "[(ey|hey|sag mal|sag mir)] wie spät [ist|isses|ists|is|hat|haben] [es|das|wir] [gerade|jetzt]",
-            "(was|wie) ist die uhrzeit [gerade|jetzt]"]}],
+            "[(ey|hey|sag mal|sag mir)] wie spät [ist|isses|ists|is|hat|haben] [es|das|wir|wir es] [gerade|jetzt]",
+            "(was|wie) ist die uhrzeit [gerade|jetzt]",
+            # These three were in the house's older clock automation; the installer's took its place.
+            "welche uhrzeit (ist es|haben wir) [gerade|jetzt]",
+            "[(ey|hey)] sag [mir] [mal] die uhrzeit"]}],
         "actions": [{"set_conversation_response": CLOCK}],
         "mode": "parallel",
     }
