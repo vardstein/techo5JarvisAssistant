@@ -27,8 +27,13 @@ agent, must treat `/config` as somebody else's folder. The Home Assistant contai
 can put a link, a FIFO or a device anywhere in it, and root following one of those writes or reads
 outside `/config`. The maintainer's deploy script keeps to these rules, and its test plants each case:
 
-- Send the archive on standard input and unpack it in a fresh folder outside `/config` that no
-  container sees, on the same filesystem as `/config`
+- Unpack the archive in a fresh folder outside `/config` that no container sees, on the same
+  filesystem as `/config`
+- The Proxmox guest agent takes at most 1 MiB on standard input per call, and the archive is
+  bigger. Send it base64 encoded in numbered chunks into a root-only folder outside `/config`.
+  Chunk 0 removes and remakes that folder, every chunk is checked for size before it is added, and
+  the total is capped. The deploy step then checks the folder and the file are plain, moves the
+  file into the stage and removes the folder
 - Before unpacking, list the archive and refuse anything that isn't a plain file or folder, any
   name outside `custom_components/genbu`, any `..` part and any leading slash. After unpacking,
   check the tree again, hard links included
@@ -45,4 +50,6 @@ outside `/config`. The maintainer's deploy script keeps to these rules, and its 
   letters, digits, dots, dashes and underscores
 
 Then `ha core check` and `ha core restart`, each after asking whoever looks after that Home
-Assistant.
+Assistant. Read the exit status of the check itself: piped into `tail` or `grep`, a failed check
+looks like a good one. When the check fails, the script moves the new folder aside, puts the old
+one back and stops before any restart, so Home Assistant keeps running the old version.
