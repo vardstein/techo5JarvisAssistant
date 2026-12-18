@@ -41,11 +41,10 @@ the boot image, the unlock payload and TWRP are made for each board and never mi
 |---|---|---|---|---|
 | Echo Show 8, 1st gen | 2019 | C7H6N3 | crown | Installs end to end |
 | Echo Show 5, 1st gen | 2019 | H23K37 | checkers | Installs end to end, the unlock needs its hashes passed in |
-| Echo Show 5, 2nd gen | 2021 | C76N8S | cronos | In the catalogue, waits for a release built for it |
+| Echo Show 5, 2nd gen | 2021 | C76N8S | cronos | Installs end to end, the unlock needs its hashes passed in |
 
 The model number is printed on the underside of the Show. For a 1st gen Show 5 the installer takes the
-unlock hashes with `--amonet-hashes`. A 2nd gen Show 5 needs that too, and an install also needs a
-release whose root filesystem lists cronos.
+unlock hashes with `--amonet-hashes`. A 2nd gen Show 5 needs that too.
 
 Which boards a release covers comes from the board catalogue in
 [`catalogue/products/genbu-show-v1.json`](catalogue/products/genbu-show-v1.json).
