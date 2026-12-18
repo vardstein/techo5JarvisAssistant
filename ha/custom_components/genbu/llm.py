@@ -11,6 +11,10 @@ installs a waiting update or goes back to the version before, after asking, skip
 release channel and turns Install at night on or off. A Show with Updates by voice on gets it, and so does
 an admin typing in the app; another voice device never does. See docs/genbu-assistant.md §1 and §4.
 
+genbu__alarm sets an alarm or a reminder on the Show being talked to, and reads what is set there (GENBU-296).
+The model had no way to set one and said it had; the Show's own alarm_set and reminder_set do it now. A
+Show whose firmware has alarm_set gets it; nothing else does.
+
 And when a wake word cut the Show's last reply off, the turn after it is told how much of the reply was
 heard (reply_cut.py, GENBU-250); that comes with no tool.
 
@@ -21,7 +25,9 @@ nearest Show is offline (GENBU-239); there is none yet. The lines above go out e
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 import logging
+import math
 import socket
 from urllib.parse import urljoin, urlsplit
 
@@ -35,6 +41,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util
 from homeassistant.util.ssl import get_default_context
 
 try:  # Home Assistant 2026.10 and later
@@ -44,7 +51,8 @@ except ImportError:
 
 from . import recipe as rec
 from . import reply_cut
-from .const import DOMAIN, NEW_RECIPE, RECIPES, SHOW_RECIPE, UPDATE_ENTITY, VOICE_UPDATES
+from .const import (DOMAIN, NEW_RECIPE, RECIPES, SHOW_ALARM_SET, SHOW_ALARMS_LIST, SHOW_RECIPE, SHOW_REMINDER_SET,
+                    SHOW_TIMER_START, UPDATE_ENTITY, VOICE_UPDATES)
 from .house import CHANNELS, Show, channel_of, newer, stage, valid
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +74,14 @@ FIRMWARE_PROMPT = {
     "en": ("genbu__firmware answers questions about the Genbu Shows' software or version. Name only versions "
            "from its result, and say they all match only when all_on_house_version says so. Always ask before an "
            "update is installed, a version is gone back to or the channel changes."),
+}
+ALARM_PROMPT = {
+    "de": ("Wecker und Erinnerungen stellt nur genbu__alarm, auf dieser Show; welche gestellt sind, sagt es "
+           "auch. Ein Countdown ist ein Timer: Sekunden gehören dort in seconds, nie in minutes. Sag nur, dass "
+           "etwas gestellt ist, wenn ein Werkzeug es bestätigt hat."),
+    "en": ("Alarms and reminders are set only with genbu__alarm, on this Show; it also says which are set. A "
+           "countdown is a timer: seconds go in seconds there, never in minutes. Only say something is set "
+           "when a tool confirmed it."),
 }
 
 
@@ -93,6 +109,9 @@ def async_get_tools(hass: HomeAssistant, llm_context: llm.LLMContext, api_id: st
     if hub.shows and (hub.switched_on(show, VOICE_UPDATES) if show else llm_context.device_id is None):
         tools.append(FirmwareTool(show))
         prompt.append(FIRMWARE_PROMPT[_lang(llm_context)])
+    if show is not None and _show_action(hass, show, SHOW_ALARM_SET):
+        tools.append(AlarmTool(show))
+        prompt.append(ALARM_PROMPT[_lang(llm_context)])
     if show is not None and (cut := hub.take_cut(show.device)) is not None:
         prompt.append(reply_cut.prompt(cut, _lang(llm_context)))
     if not prompt:
@@ -208,10 +227,15 @@ async def _search(session: aiohttp.ClientSession, searxng: str, query: str, lang
     return [str(r.get("url")) for r in data.get("results") or [] if isinstance(r, dict) and r.get("url")]
 
 
+def _show_action(hass: HomeAssistant, show: Show, action: str) -> str | None:
+    """The name of the Show's own esphome action, or None when its firmware has no such action."""
+    return rec.show_action(list(hass.services.async_services_for_domain("esphome")), [show.name, show.node],
+                           True, action)
+
+
 async def _show(hass: HomeAssistant, show: Show) -> bool:
     """Puts the recipe page up on the Show. False when its firmware has no recipe page."""
-    action = rec.show_action(list(hass.services.async_services_for_domain("esphome")), [show.name, show.node],
-                             True, SHOW_RECIPE)
+    action = _show_action(hass, show, SHOW_RECIPE)
     if action is None:
         return False
     try:
@@ -348,3 +372,107 @@ class FirmwareTool(llm.Tool):
                for s in out["shows"] if not s["online"] or s["version"] != house.version]
         out["all_on_house_version"], out["not_on_house_version"] = not odd, odd
         return out
+
+
+DAYS = "once, today, tomorrow, daily, weekdays, weekends, or days such as mon,wed,fri"
+SHORTEST = 60  # seconds: anything sooner is a timer, as the Show keeps alarms to the minute
+LONGEST = 24 * 3600
+
+
+class AlarmTool(llm.Tool):
+    name = f"{DOMAIN}__alarm"
+    title = "Alarms on the Show"
+    description = (
+        "Sets an alarm or a reminder on the Genbu Show you are talking to, or lists what is set there. An alarm "
+        "rings; a reminder chimes and says its label. Give either at, a time of day, or in_minutes and "
+        "in_seconds, a time from now. Something less than a minute away becomes a timer. Not for a countdown "
+        "someone calls a timer: that is the timer tool. action set: sets one. list: the alarms, reminders and "
+        "timers on this Show.")
+    parameters = vol.Schema({
+        vol.Required("action", description="set or list"): vol.In(["set", "list"]),
+        vol.Optional("kind", description="alarm (rings) or reminder (says the label)"): vol.In(["alarm", "reminder"]),
+        vol.Optional("at", description="A time of day, 24 hours, e.g. 07:30"): str,
+        vol.Optional("in_minutes", description="Minutes from now"): vol.Coerce(float),
+        vol.Optional("in_seconds", description="Seconds from now, only for what was said in seconds"): vol.Coerce(int),
+        vol.Optional("days", description=f"For at only: {DAYS}. Leave it out for the next time it comes"): str,
+        vol.Optional("label", description="What it is for, e.g. Aufstehen or Take the pasta off"): str,
+    })
+    integration = DOMAIN
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=False, open_world=False)
+
+    def __init__(self, show: Show) -> None:
+        self.show = show
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext):
+        args = tool_input.tool_args
+        try:
+            if args.get("action") == "list":
+                return llm.ToolResult(data=await self._list(hass))
+            return llm.ToolResult(data=await self._set(hass, args, _lang(llm_context)))
+        except (HomeAssistantError, ValueError) as err:
+            # The Show says why: a time gone by, not a day, nothing to say. Nothing was set.
+            return llm.ToolResult(data={"error": str(err), "set": "nothing"}, error=True)
+
+    async def _call(self, hass: HomeAssistant, action: str, data: dict, answers: bool = False):
+        name = _show_action(hass, self.show, action)
+        if name is None:
+            raise HomeAssistantError(f"this Show's firmware has no {action}")
+        extra = {"return_response": True} if answers else {}
+        return await hass.services.async_call("esphome", name, data, blocking=True, **extra)
+
+    async def _set(self, hass: HomeAssistant, args: dict, lang: str) -> dict:
+        kind = args.get("kind") or "alarm"
+        label = str(args.get("label") or "").strip()[:60]
+        at = str(args.get("at") or "").strip()
+        days = str(args.get("days") or "").strip()
+        minutes, seconds = args.get("in_minutes"), args.get("in_seconds")
+        if at and (minutes is not None or seconds is not None):
+            raise ValueError("give at or a time from now, not both")
+        if not at:
+            if minutes is None and seconds is None:
+                raise ValueError("when? give at or in_minutes")
+            left = round((minutes or 0) * 60) + int(seconds or 0)
+            if not 0 < left < LONGEST:
+                raise ValueError("a time from now must be more than nothing and less than a day; give at instead")
+            if days and days.lower() != "once":
+                raise ValueError("a time from now happens once; give at for a day or to repeat it")
+            return await self._from_now(hass, kind, left, label, lang)
+        if kind == "reminder":
+            await self._call(hass, SHOW_REMINDER_SET, {"time": at, "days": days or "once",
+                                                       "label": label or REMINDER[lang]}, answers=True)
+        else:
+            await self._call(hass, SHOW_ALARM_SET, {"time": at, "days": days or "once", "label": label})
+        return {"set": kind, "at": at, "days": days or "once", "label": label or None}
+
+    async def _from_now(self, hass: HomeAssistant, kind: str, left: int, label: str, lang: str) -> dict:
+        if left < SHORTEST:
+            await self._call(hass, SHOW_TIMER_START, {"duration": f"{left} seconds", "label": label},
+                             answers=True)
+            return {"set": "timer", "rings_in_seconds": left, "label": label or None,
+                    "note": "Less than a minute away, so it is a timer: it rings, it says no label."}
+        # The Show keeps alarms and reminders to the minute: one from now goes off at the next whole minute.
+        when = dt_util.now() + timedelta(seconds=left)
+        if when.second or when.microsecond:
+            when = when.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        if kind == "reminder":
+            await self._call(hass, SHOW_REMINDER_SET, {"time": f"{left} seconds", "days": "once",
+                                                       "label": label or REMINDER[lang]}, answers=True)
+        else:
+            await self._call(hass, SHOW_ALARM_SET, {"time": when.strftime("%H:%M"), "days": "once",
+                                                    "label": label})
+        return {"set": kind, "rings_in_minutes": math.ceil(left / 60), "at": when.strftime("%H:%M"),
+                "label": label or None}
+
+    async def _list(self, hass: HomeAssistant) -> dict:
+        listed = await self._call(hass, SHOW_ALARMS_LIST, {}, answers=True) or {}
+        return {
+            "alarms": [{"time": a.get("time"), "days": a.get("days"), "label": a.get("label") or None,
+                        "on": a.get("on"), "reminder": bool(a.get("reminder"))}
+                       for a in listed.get("alarms") or [] if isinstance(a, dict)],
+            "timers": [{"label": t.get("label") or None, "left_seconds": t.get("left_seconds"),
+                        "running": t.get("running")} for t in listed.get("timers") or [] if isinstance(t, dict)],
+            "ringing": listed.get("ringing"),
+        }
+
+
+REMINDER = {"de": "Erinnerung", "en": "Reminder"}

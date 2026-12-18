@@ -101,7 +101,7 @@ class GenbuAgent(conversation.ConversationEntity):
         asked = max((i for i, c in enumerate(chat_log.content) if c.role == "user"), default=-1)
         said = claims.to_correct(user_input.text, chat_log.content[asked + 1:])
         if lang and said:
-            await self._correct(chat_log, result, said.content, claims.CORRECTION[lang])
+            await self._correct(chat_log, result, said.content, claims.correction(user_input.text, lang))
         return result
 
     async def _correct(self, chat_log: conversation.ChatLog, result: conversation.ConversationResult,

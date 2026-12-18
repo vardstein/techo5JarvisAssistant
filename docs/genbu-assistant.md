@@ -379,6 +379,28 @@ What counts as asking and as claiming is `COMMAND` and `CLAIM` in `claims.py`. Q
 an?") are left alone, since the model may know the answer without a tool. It only works with Genbu
 Assistant set as the pipeline's agent; without it the event still fires.
 
+### Alarms and reminders (GENBU-296)
+
+Asked for an alarm, the model had no tool for one and said it had set it anyway, so nothing rang. A
+reminder "in 10 Sekunden" went to Home Assistant's timer as 10 minutes. From Genbu Assistant 1.4.20 an
+agent with the **Assist** tick gets `genbu__alarm`, but only for a request from a Genbu Show whose
+firmware has alarms (the Show's `alarm_set` action). It sets an alarm or a reminder on that Show, at a
+time of day or from now, and lists what is set there. It can't cancel or change one; the Show does that.
+
+- A time from now is rounded up to the next whole minute, since the Show keeps alarms and reminders to
+  the minute. The result says when it rings, so the model can say it
+- Less than a minute starts a timer on the Show instead, and the result says so
+- Both a time and a time from now, neither, a day or more from now, or days with a time from now set
+  nothing and come back as an error, and so does a Show that refuses. The result then says
+  `"set": "nothing"`
+- The prompt line that comes with it tells the model that only this tool sets alarms, that seconds stay
+  seconds in a timer, and to say something is set only when a tool confirmed it
+
+The claim check above covers alarms too. When the words asked for an alarm, a reminder, a timer or a
+wake-up and the reply says one was set with no tool call, the correction is "Ich habe nichts gestellt,
+da klingelt also nichts." ("I didn't set anything, so nothing will ring.") instead of the one for
+switches.
+
 ### The LLM extras (GENBU-240)
 
 From Genbu 1.4.17, some prompt lines are kept for a language model. Home Assistant's own agent never reads

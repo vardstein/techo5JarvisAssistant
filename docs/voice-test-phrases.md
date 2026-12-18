@@ -23,6 +23,9 @@ wrote (the assistant's debug view in Home Assistant shows what it heard).
 | "Wie kalt ist es draußen?" | The outside temperature. |
 | "Wie wird das Wetter morgen?" | Tomorrow's forecast from the weather entity, not a made-up one. |
 | "Stell einen Wecker für 2 Minuten." | "Wecker klingelt in 2 Minuten, um …", "Wecker HH:MM" shows under the clock, and it rings then. |
+| "Weck mich morgen um 7 Uhr." | "Wecker steht auf morgen 07:00 Uhr." The alarm list on the Show has it for tomorrow only. |
+| "Erinnere mich in 2 Minuten an die Wäsche." | "Erinnerung um HH:MM Uhr: die Wäsche." The Show chimes then and says "die Wäsche". |
+| "Weck mich in 10 Sekunden." | It says that is under a minute, so a timer runs, and the timer rings 10 seconds later. Before GENBU-296 this set an alarm for 10 o'clock. |
 | "Spiel Musik." / "Mach Musik an." | A random song from the library starts on the room's speaker, then "Musik läuft." |
 
 ## Volume
@@ -54,6 +57,7 @@ These take a few seconds. The answer should be short, in "du", with no question 
 | "Spiel was von Queen." | Queen starts on the room's speaker, the now-playing page comes up. |
 | "Spiel Hit Radio FFH." | The station plays. |
 | "Was ist ein Taco?" | A short answer, nothing switched. |
+| "Welche Wecker sind gestellt?" | The alarms and reminders on this Show, from its own list. With none set it says so, and never names one that isn't on the Show. |
 
 ## On the Show
 

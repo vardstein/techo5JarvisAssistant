@@ -1,3 +1,4 @@
+import datetime
 import json
 
 MUSIC = ["script.jarvis_play_radio", "script.jarvis_play_mood", "script.play_random_music"]
@@ -654,8 +655,22 @@ class WeckerTests(unittest.TestCase):
         wecker = fake.configs[("automation", "jarvis_local_wecker")]
         default = wecker["actions"][1]["default"]
         self.assertEqual(default[0]["action"], "esphome.{{ node }}_alarm_set")
-        self.assertEqual(default[0]["data"], {"time": "{{ at }}", "days": "once", "label": "Wecker"})
+        self.assertEqual(default[0]["data"], {"time": "{{ at }}", "days": "{{ days }}", "label": "Wecker"})
         self.assertEqual(wecker["mode"], "queued")
+
+    def test_reminders_and_seconds_go_to_the_show_too(self):
+        # GENBU-296: a reminder goes to reminder_set, and less than a minute to a timer, since the Show
+        # keeps alarms and reminders to the minute.
+        for item in (kit.wecker(), kit.alarm_en()):
+            actions = {c["sequence"][0].get("action"): c for c in item["actions"][1]["choose"]}
+            self.assertEqual(actions["esphome.{{ node }}_timer_start"]["conditions"], "{{ short and secs | int < 60 }}")
+            self.assertEqual(actions["esphome.{{ node }}_timer_start"]["sequence"][0]["data"]["duration"],
+                             "{{ secs }} seconds")
+            reminder = actions["esphome.{{ node }}_reminder_set"]
+            self.assertEqual(reminder["conditions"], "{{ trigger.id == 'reminder' }}")
+            # reminder_set answers, and Home Assistant refuses such a call without somewhere to put the answer.
+            self.assertIn("response_variable", reminder["sequence"][0])
+            self.assertEqual([t.get("id") for t in item["triggers"]], [None, "reminder"])
 
     def test_the_node_is_made_from_the_name_like_the_daemon_makes_it(self):
         node = kit.WECKER_VARIABLES["node"]
@@ -793,6 +808,35 @@ class SentenceTests(unittest.TestCase):
         for text in ["Setz einen Wecker auf 7 Uhr", "Setze mir einen Wecker um 7 Uhr", "Stell ein Wecker auf 7 Uhr",
                      "Stelle einen Wecker auf 7 Uhr"]:
             self.assertEqual(self.heard(text), [("wecker:", "{'when': '7 Uhr'}")], text)
+
+    def test_alarms_for_tomorrow_and_reminders_are_heard(self):
+        # GENBU-296: these went to the model, which said it had set something it never set.
+        for text, want in [
+                ("Weck mich morgen um 7 Uhr", ("wecker:", "{'when': '7 Uhr'}")),
+                ("Weck mich morgen früh um 7 Uhr", ("wecker:", "{'when': '7 Uhr'}")),
+                ("Stell einen Wecker morgen auf 7 Uhr", ("wecker:", "{'when': '7 Uhr'}")),
+                ("Weck mich in 10 Sekunden", ("wecker:", "{'when': '10 Sekunden'}")),
+                ("Erinnere mich in 20 Minuten an die Wäsche",
+                 ("wecker:reminder", "{'when': '20 Minuten', 'what': 'die Wäsche'}")),
+                ("Erinnere mich an die Wäsche in 20 Minuten",
+                 ("wecker:reminder", "{'what': 'die Wäsche', 'when': '20 Minuten'}")),
+                ("Erinnere mich daran in 20 Minuten", ("wecker:reminder", "{'when': '20 Minuten'}")),
+                ("Erinner mich um 18 Uhr", ("wecker:reminder", "{'when': '18 Uhr'}")),
+                ("Erinnere mich in 10 Sekunden", ("wecker:reminder", "{'when': '10 Sekunden'}")),
+                ("Stell mir eine Erinnerung auf 7 Uhr", ("wecker:reminder", "{'when': '7 Uhr'}")),
+                ("Wake me up tomorrow at 7 am", ("alarm_en:", "{'when': '7 am'}")),
+                ("Wake me tomorrow morning at 7", ("alarm_en:", "{'when': '7'}")),
+                ("Set an alarm tomorrow for 7 am", ("alarm_en:", "{'when': '7 am'}")),
+                ("Remind me to call mum at 6 pm", ("alarm_en:reminder", "{'what': 'call mum', 'when': '6 pm'}")),
+                ("Remind me in 20 minutes to take out the bins",
+                 ("alarm_en:reminder", "{'when': '20 minutes', 'what': 'take out the bins'}")),
+                ("Remind me about the laundry in 20 minutes",
+                 ("alarm_en:reminder", "{'what': 'the laundry', 'when': '20 minutes'}")),
+                ("Remind me in 10 seconds", ("alarm_en:reminder", "{'when': '10 seconds'}")),
+                ("Set a reminder for 7 pm", ("alarm_en:reminder", "{'when': '7 pm'}"))]:
+            self.assertEqual(self.heard(text), [want], text)
+        for text in ("Stell dir vor", "Remind me what time it is", "Set a timer for 10 minutes"):
+            self.assertEqual(self.heard(text), [], text)
 
     def test_the_other_sentences_are_heard_as_before(self):
         self.assertEqual(self.heard("Spiel was Flottes"), [("music:", "{'mood': 'Flottes'}")])
@@ -957,6 +1001,63 @@ class MisheardTemplateTests(unittest.TestCase):
         self.assertEqual(kind.render(trigger={"id": "", "slots": {}}, said="spielmusik"), "random")
         self.assertEqual(kind.render(trigger={"id": "", "slots": {"mood": "radiohead"}},
                                      said="spiel musik von radiohead"), "mood")
+
+
+class AlarmTemplateTests(unittest.TestCase):
+    """GENBU-296: every variable rendered in order, the way the automation does, at a fixed time."""
+
+    NOW = datetime.datetime(2026, 12, 18, 21, 15, 0)
+
+    def setUp(self):
+        try:
+            self.env = _ha_env()
+        except ImportError:
+            self.skipTest("no jinja2 here")
+
+    def render(self, item: dict, when: str, sentence: str = "", tid: str = "", what: str = "") -> dict:
+        import ast
+        slots = {"when": when, **({"what": what} if what else {})}
+        ctx = {"trigger": {"slots": slots, "id": tid, "sentence": sentence}, "now": lambda: self.NOW,
+               "timedelta": datetime.timedelta, "is_device_attr": lambda *a: True,
+               "device_id": lambda *a: "d", "device_attr": lambda *a: "Show"}
+        for name, template in item["actions"][0]["variables"].items():
+            try:
+                out = self.env.from_string(template).render(**ctx).strip()
+            except Exception:
+                continue
+            try:
+                ctx[name] = ast.literal_eval(out)
+            except (ValueError, SyntaxError):
+                ctx[name] = {"true": True, "false": False}.get(out.lower(), out)
+        return ctx
+
+    def test_seconds_are_not_a_time_of_day(self):
+        for item, when in ((kit.wecker(), "10 Sekunden"), (kit.alarm_en(), "10 seconds")):
+            ctx = self.render(item, when)
+            self.assertEqual((ctx["short"], ctx["length"], ctx["secs"]), (True, False, 10), when)
+            # It used to be 10:00. Now it is the next whole minute after 10 s from now.
+            self.assertEqual(ctx["at"], "21:16", when)
+        self.assertEqual(self.render(kit.wecker(), "1 Minute 30 Sekunden")["secs"], 90)
+        self.assertEqual(self.render(kit.wecker(), "1 Minute 30 Sekunden")["at"], "21:17")
+        self.assertEqual(self.render(kit.alarm_en(), "90 seconds")["at"], "21:17")
+        self.assertEqual(self.render(kit.wecker(), "20 Minuten")["at"], "21:35")
+        self.assertEqual(self.render(kit.wecker(), "7 Uhr")["at"], "07:00")
+
+    def test_tomorrow_is_a_day_not_a_time(self):
+        for item, sentence, when, want in [
+                (kit.wecker(), "Weck mich morgen um 7 Uhr", "7 Uhr", "tomorrow"),
+                (kit.wecker(), "Weck mich um 7 Uhr morgens", "7 Uhr morgens", "once"),
+                (kit.wecker(), "Weck mich in 20 Minuten", "20 Minuten", "once"),
+                (kit.alarm_en(), "Wake me up tomorrow at 7 am", "7 am", "tomorrow"),
+                (kit.alarm_en(), "Wake me up at 7 am", "7 am", "once")]:
+            self.assertEqual(self.render(item, when, sentence)["days"], want, sentence)
+        # A reminder said with morgen is left alone: the sentences have no room for it.
+        self.assertEqual(self.render(kit.wecker(), "7 Uhr", "Erinnere mich morgen um 7 Uhr", "reminder")["days"], "once")
+
+    def test_the_label_is_what_to_remember(self):
+        self.assertEqual(self.render(kit.wecker(), "20 Minuten", tid="reminder", what="die Wäsche")["what"], "die Wäsche")
+        self.assertEqual(self.render(kit.wecker(), "20 Minuten", tid="reminder")["what"], "")
+        self.assertEqual(len(self.render(kit.alarm_en(), "6 pm", tid="reminder", what="x" * 90)["what"]), 60)
 
 
 class EnglishTemplateTests(unittest.TestCase):

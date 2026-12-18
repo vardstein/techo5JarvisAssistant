@@ -428,7 +428,12 @@ WECKER_VARIABLES = {
               "{%- set ns.out = ns.out + [words.get(w | trim(',:;!?'), w) | string] -%}"
               "{%- endfor -%}{{ ns.out | join(' ') }}",
     "nums": "{{ spoken | regex_findall('[0-9]{1,2}') | map('int') | list }}",
-    "length": "{{ spoken is search('minute|stunde') }}",
+    # Said in seconds: "in 10 Sekunden", "eine Minute und 20 Sekunden". It used to be read as a time of day,
+    # so "in 10 Sekunden" rang at 10:00 (GENBU-296). secs is the whole length in seconds, -1 when none.
+    "short": "{{ spoken is search('sekunde') }}",
+    "secs": "{%- if not nums -%}-1{%- elif nums | count > 1 and spoken is search('minute') -%}"
+            "{{ nums[0] * 60 + nums[1] }}{%- else -%}{{ nums[0] }}{%- endif -%}",
+    "length": "{{ spoken is search('minute|stunde') and spoken is not search('sekunde') }}",
     # A length of time in minutes, or -1 when none was heard.
     "minutes": "{%- if spoken is search('dreiviertel ?stunde') -%}45{%- elif spoken is search('viertel ?stunde') -%}15"
                "{%- elif spoken is search('anderthalb|eineinhalb') and 'stunde' in spoken -%}90"
@@ -444,40 +449,78 @@ WECKER_VARIABLES = {
     "h": "{{ (nums[0] - 1 if half or before else nums[0]) if nums else -1 }}",
     "m": "{{ 30 if half else 45 if before else 15 if past else (nums[1] if nums | count > 1 else 0) }}",
     "hh": "{{ h + 12 if evening and 0 <= h < 12 else h }}",
-    # Rounded to the nearest minute, so "für 1 Minute" doesn't ring a few seconds later.
-    "at": "{%- if length -%}{{ (now() + timedelta(minutes=minutes | int, seconds=30)).strftime('%H:%M') }}"
+    # Rounded to the nearest minute, so "für 1 Minute" doesn't ring a few seconds later. Seconds are rounded
+    # up: the Show keeps alarms to the minute, and one that rings early is worse than one a bit late.
+    "at": "{%- if short -%}{%- set t = now() + timedelta(seconds=secs | int) -%}"
+          "{{ (t + timedelta(minutes=1 if t.second or t.microsecond else 0)).strftime('%H:%M') }}"
+          "{%- elif length -%}{{ (now() + timedelta(minutes=minutes | int, seconds=30)).strftime('%H:%M') }}"
           "{%- else -%}{{ '%02d:%02d' | format(hh | int, m | int) }}{%- endif -%}",
 }
+
+
+def _alarm_actions(variables: dict, say: dict[str, str], alarm: str, reminder: str) -> list:
+    """What the Wecker and the English alarm do: an alarm, a reminder (trigger id reminder) or, for less than
+    a minute, a timer, on the Show that was asked. The Show keeps alarms and reminders to the minute, so "in
+    10 Sekunden" would ring a minute later as one of those (GENBU-296)."""
+    what = "{{ ((trigger.slots.what | default('', true)) | string | trim)[:60] }}"
+    label = "{{ (what or '%s') if trigger.id == 'reminder' else '%s' }}" % (reminder, alarm)
+    # "Weck mich morgen um 7" said at 6 would ring today as a one-off; "morgens" is a time of day, not tomorrow.
+    days = ("{{ 'tomorrow' if trigger.id != 'reminder' and not short and not length and "
+            r"(trigger.sentence | default('') | lower) is search('\\b(morgen|tomorrow)\\b') else 'once' }}")
+    return [
+        {"variables": {**variables, "what": what, "days": days}},
+        {"choose": [
+            {"conditions": "{{ not techo5 }}", "sequence": [{"set_conversation_response": say["not_show"]}]},
+            {"conditions": "{{ short and not (1 <= secs | int < 86400) }}", "sequence": [
+                {"set_conversation_response": say["how_long"]}]},
+            {"conditions": "{{ length and not (1 <= minutes | int <= 1440) }}", "sequence": [
+                {"set_conversation_response": say["how_long"]}]},
+            {"conditions": "{{ not short and not length and (h < 0 or hh > 23 or m > 59) }}", "sequence": [
+                {"set_conversation_response": say["what_time"]}]},
+            {"conditions": "{{ short and secs | int < 60 }}", "sequence": [
+                {"action": "esphome.{{ node }}_timer_start",
+                 "data": {"duration": "{{ secs }} seconds", "label": label}, "response_variable": "started"},
+                {"set_conversation_response": say["timer"]}]},
+            {"conditions": "{{ trigger.id == 'reminder' }}", "sequence": [
+                {"action": "esphome.{{ node }}_reminder_set",
+                 "data": {"time": "{{ at }}", "days": "once", "label": label}, "response_variable": "done"},
+                {"set_conversation_response": say["reminder"]}]}],
+         "default": [
+             {"action": "esphome.{{ node }}_alarm_set", "data": {"time": "{{ at }}", "days": "{{ days }}", "label": alarm}},
+             {"set_conversation_response": say["alarm"]}]}]
 
 
 def wecker() -> dict:
     return {
         "alias": "Genbu - Wecker",
-        "description": 'Stellt den Wecker auf dem Gerät, das gefragt wurde, ohne das Sprachmodell: "stell einen '
-                       'Wecker auf 7 Uhr", "weck mich in 20 Minuten". Das Modell würde sonst nur sagen, der '
-                       'Wecker sei gestellt.',
-        "triggers": [{"trigger": "conversation", "command": [
-            # "Setze ein Wecker" is how it was said once and went to the model (GENBU-156).
-            "(stell|stelle|setz|setze) [mir] [ein|einen|den|meinen] wecker (auf|für|um|in) {when}",
-            # "Weg mich" is how Whisper often writes "Weck mich".
-            "(weck|wecke|weg) mich [bitte] (um|in) {when}",
-            "wecker (auf|für|um|in) {when}"]}],
-        "actions": [
-            {"variables": dict(WECKER_VARIABLES)},
-            {"choose": [
-                {"conditions": "{{ not techo5 }}", "sequence": [
-                    {"set_conversation_response": "Sag das bitte dem Gerät, auf dem der Wecker klingeln soll."}]},
-                {"conditions": "{{ length and not (1 <= minutes | int <= 1440) }}", "sequence": [
-                    {"set_conversation_response": "Das habe ich nicht verstanden. Wie lange?"}]},
-                {"conditions": "{{ not length and (h < 0 or hh > 23 or m > 59) }}", "sequence": [
-                    {"set_conversation_response": "Die Uhrzeit habe ich nicht verstanden. Für wann?"}]}],
-             "default": [
-                 {"action": "esphome.{{ node }}_alarm_set",
-                  "data": {"time": "{{ at }}", "days": "once", "label": "Wecker"}},
-                 {"set_conversation_response":
-                  "{%- if length -%}Wecker klingelt in {{ minutes }} "
-                  "{{ 'Minute' if minutes | int == 1 else 'Minuten' }}, um {{ at }} Uhr."
-                  "{%- else -%}Wecker steht auf {{ at }} Uhr.{%- endif -%}"}]}],
+        "description": 'Stellt den Wecker oder eine Erinnerung auf dem Gerät, das gefragt wurde, ohne das '
+                       'Sprachmodell: "stell einen Wecker auf 7 Uhr", "weck mich morgen um 7", "erinnere mich '
+                       'in 20 Minuten an die Wäsche". Unter einer Minute läuft ein Timer.',
+        "triggers": [
+            {"trigger": "conversation", "command": [
+                # "Setze ein Wecker" is how it was said once and went to the model (GENBU-156).
+                "(stell|stelle|setz|setze) [mir] [ein|einen|den|meinen] wecker [morgen|heute] [früh] "
+                "(auf|für|um|in) {when}",
+                # "Weg mich" is how Whisper often writes "Weck mich".
+                "(weck|wecke|weg) mich [bitte] [morgen|heute] [früh] (um|in) {when}",
+                "wecker [morgen|heute] [früh] (auf|für|um|in) {when}"]},
+            # Home Assistant takes the first sentence that fits, so the ones with a topic come first.
+            {"trigger": "conversation", "id": "reminder", "command": [
+                "(erinner|erinnere) mich [bitte] (in|um) {when} (an|daran) {what}",
+                "(erinner|erinnere) mich [bitte] (an|daran) {what} (in|um) {when}",
+                "(erinner|erinnere) mich [bitte] [daran] (in|um) {when}",
+                "(stell|stelle|setz|setze) [mir] [eine] erinnerung (auf|für|um|in) {when}"]}],
+        "actions": _alarm_actions(WECKER_VARIABLES, {
+            "not_show": "Sag das bitte dem Gerät, auf dem der Wecker klingeln soll.",
+            "how_long": "Das habe ich nicht verstanden. Wie lange?",
+            "what_time": "Die Uhrzeit habe ich nicht verstanden. Für wann?",
+            "timer": "Das ist unter einer Minute, also läuft ein Timer. Er klingelt in {{ secs }} "
+                     "{{ 'Sekunde' if secs | int == 1 else 'Sekunden' }}.",
+            "reminder": "{%- if what -%}Erinnerung um {{ at }} Uhr: {{ what }}."
+                        "{%- else -%}Ich erinnere dich um {{ at }} Uhr.{%- endif -%}",
+            "alarm": "{%- if length -%}Wecker klingelt in {{ minutes }} "
+                     "{{ 'Minute' if minutes | int == 1 else 'Minuten' }}, um {{ at }} Uhr."
+                     "{%- else -%}Wecker steht auf {{ 'morgen ' if days == 'tomorrow' }}{{ at }} Uhr.{%- endif -%}"}, "Wecker", "Erinnerung"),
         "mode": "queued",
     }
 
@@ -659,7 +702,10 @@ WECKER_VARIABLES_EN = {
               r"{%- for t in w.split() -%}{%- set ns.out = ns.out + [words.get(t | trim(',:;!?'), t) | string] -%}"
               r"{%- endfor -%}{{ ns.out | join(' ') | regex_replace('\\b([2-5])0 ([1-9])\\b', '\\1\\2') }}",
     "nums": "{{ spoken | regex_findall('[0-9]{1,2}') | map('int') | list }}",
-    "length": "{{ spoken is search('minute|hour') }}",
+    "short": "{{ spoken is search('second') }}",
+    "secs": "{%- if not nums -%}-1{%- elif nums | count > 1 and spoken is search('minute') -%}"
+            "{{ nums[0] * 60 + nums[1] }}{%- else -%}{{ nums[0] }}{%- endif -%}",
+    "length": "{{ spoken is search('minute|hour') and spoken is not search('second') }}",
     # A length of time in minutes, or -1 when none was heard.
     "minutes": r"{%- if spoken is search('(3|three) quarters? of (1 )?hour') -%}45"
                r"{%- elif spoken is search('quarter (of (1 )?)?hour') -%}15"
@@ -683,28 +729,31 @@ WECKER_VARIABLES_EN = {
 def alarm_en() -> dict:
     return {
         "alias": "Genbu - Alarm (English)",
-        "description": 'Sets the alarm on the device that was asked, without the language model: "set an alarm '
-                       'for 7 am", "wake me up in 20 minutes". The model would only say it had set one.',
-        "triggers": [{"trigger": "conversation", "command": [
-            "(set|make|create) [me] [(an|a|the|my)] alarm (for|at|to|in) {when}",
-            "wake me [up] [please] (at|in) {when}",
-            "alarm (for|at|in) {when}"]}],
-        "actions": [
-            {"variables": dict(WECKER_VARIABLES_EN)},
-            {"choose": [
-                {"conditions": "{{ not techo5 }}", "sequence": [
-                    {"set_conversation_response": "Please say that to the device the alarm should ring on."}]},
-                {"conditions": "{{ length and not (1 <= minutes | int <= 1440) }}", "sequence": [
-                    {"set_conversation_response": "I didn't catch that. For how long?"}]},
-                {"conditions": "{{ not length and (h < 0 or hh > 23 or m > 59) }}", "sequence": [
-                    {"set_conversation_response": "I didn't catch the time. For when?"}]}],
-             "default": [
-                 {"action": "esphome.{{ node }}_alarm_set",
-                  "data": {"time": "{{ at }}", "days": "once", "label": "Alarm"}},
-                 {"set_conversation_response":
-                  "{%- if length -%}The alarm goes off in {{ minutes }} "
-                  "{{ 'minute' if minutes | int == 1 else 'minutes' }}, at {{ at }}."
-                  "{%- else -%}Alarm set for {{ at }}.{%- endif -%}"}]}],
+        "description": 'Sets an alarm or a reminder on the device that was asked, without the language model: '
+                       '"set an alarm for 7 am", "wake me up in 20 minutes", "remind me to call mum at 6". '
+                       'Less than a minute is a timer.',
+        "triggers": [
+            {"trigger": "conversation", "command": [
+                "(set|make|create) [me] [(an|a|the|my)] alarm [tomorrow|today] (for|at|to|in) {when}",
+                "wake me [up] [please] [tomorrow|today] [morning] (at|in) {when}",
+                "alarm (for|at|in) {when}"]},
+            # Home Assistant takes the first sentence that fits, so the ones with a topic come first.
+            {"trigger": "conversation", "id": "reminder", "command": [
+                "remind me [please] (in|at) {when} (to|about) {what}",
+                "remind me [please] (to|about) {what} (in|at) {when}",
+                "remind me [please] (in|at) {when}",
+                "(set|make|create) [me] [a] reminder (for|at|in) {when}"]}],
+        "actions": _alarm_actions(WECKER_VARIABLES_EN, {
+            "not_show": "Please say that to the device the alarm should ring on.",
+            "how_long": "I didn't catch that. For how long?",
+            "what_time": "I didn't catch the time. For when?",
+            "timer": "That's under a minute, so it's a timer. It rings in {{ secs }} "
+                     "{{ 'second' if secs | int == 1 else 'seconds' }}.",
+            "reminder": "{%- if what -%}Reminder at {{ at }}: {{ what }}."
+                        "{%- else -%}I'll remind you at {{ at }}.{%- endif -%}",
+            "alarm": "{%- if length -%}The alarm goes off in {{ minutes }} "
+                     "{{ 'minute' if minutes | int == 1 else 'minutes' }}, at {{ at }}."
+                     "{%- else -%}Alarm set for {{ 'tomorrow at ' if days == 'tomorrow' }}{{ at }}.{%- endif -%}"}, "Alarm", "Reminder"),
         "mode": "queued",
     }
 
