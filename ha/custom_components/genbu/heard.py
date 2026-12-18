@@ -53,6 +53,13 @@ def _glued(found: re.Match, rooms: dict[str, str]) -> str:
     return f"{found.group('what')} im {rooms.get(found.group('room').casefold(), found.group('room'))}"
 
 
+def _dim(found: re.Match, rooms: dict[str, str]) -> str:
+    # Home Assistant's light sentences want the room before "auf": "Dimme im Wohnzimmer auf 30 Prozent".
+    room = found.group("before") or found.group("after")
+    parts = ("Dimme", found.group("light"), room, "auf", found.group("percent"))
+    return " ".join(" ".join(p.split()) for p in parts if p)
+
+
 # The ihr form of a verb, which the speech-to-text writes when the end of the word runs into the next one.
 IHR = {"stoppt": "Stopp", "macht": "Mach", "schaltet": "Schalte", "stellt": "Stelle", "weckt": "Weck",
        "dimmt": "Dimme", "spielt": "Spiele"}
@@ -98,11 +105,12 @@ RULES: tuple[Rule, ...] = (
          fixes=(("Nicht an im Büro.", "Licht an im Büro."), ("Nicht im Bad aus", "Licht im Bad aus")),
          keeps=("Nicht an.", "Nicht aus!", "Mach das nicht an.", "Nicht im Bad.", "Nicht an der Wand im Bad.")),
     Rule("dim", "de",
-         rf"{POLITE}(?P<word>dem|denn|dämm|dimmer|dimer|timer|dim)\s+(?:das\s+licht\s+)?(?:{IN_ROOM}\s+)?"
-         rf"auf\s+{PERCENT}(?:\s+{IN_ROOM})?{END}",
-         "Dimme",
+         rf"{POLITE}(?P<word>(?:dem|denn|dämm|dimmer|dimer|timer|dim)\s+(?P<light>das\s+licht\s+)?"
+         rf"(?:(?P<before>{IN_ROOM})\s+)?auf\s+(?P<percent>{PERCENT})(?:\s+(?P<after>{IN_ROOM}))?){END}",
+         _dim,
          fixes=(("Dem das Licht auf 20 Prozent.", "Dimme das Licht auf 20 Prozent."),
-                ("Timer auf 30 Prozent im Wohnzimmer.", "Dimme auf 30 Prozent im Wohnzimmer.")),
+                ("Timer auf 30 Prozent im Wohnzimmer.", "Dimme im Wohnzimmer auf 30 Prozent."),
+                ("Dimmer das Licht in der Küche auf 40 Prozent bitte", "Dimme das Licht in der Küche auf 40 Prozent bitte")),
          keeps=("Timer auf 30 Minuten.", "Denn das kostet 20 Prozent mehr.", "Dem Mann auf 20 Prozent.")),
     # Two words the speech-to-text glued together: "Musikbad aus." is "Musik im Bad aus.".
     Rule("glued room", "de",

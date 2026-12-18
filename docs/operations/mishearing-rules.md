@@ -43,7 +43,8 @@ A word the model gets right on its own most of the time doesn't need a rule eith
 - `{room}` in a pattern stands for the house's area names. Without areas it matches nothing
 - `whole=False` lets a rule look only at the start of a sentence. Use it only with a lookahead that
   still pins down what follows, like the "ihr" form rule does
-- `say` can be a function when the right text depends on the match, like the glued room rule
+- `say` can be a function when the right text depends on the match, like the glued room rule. The
+  dim rule uses one to move the room in front of "auf", because Home Assistant only matches it there
 
 ## Checking it on the real thing
 
