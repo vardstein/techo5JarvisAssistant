@@ -3,6 +3,7 @@ package sendspin
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"math"
 	"sync/atomic"
@@ -175,7 +176,7 @@ func (s *session) run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			s.client.SendGoodbye("user_request")
+			s.leave(ctx)
 			return nil
 
 		case <-s.client.Done():
@@ -724,6 +725,30 @@ func (s *session) finish() {
 	// that would have carried a command to it has gone with the connection, so a play or a pause belongs
 	// to this player's stream again.
 	media.Get().RemoteGone()
+}
+
+// errLeft ends the sessions when the device leaves its server for good: the Sendspin switch turned
+// off, or the server unpaired or swapped for another. Every other stop is one the device comes back
+// from.
+var errLeft = errors.New("sendspin: left the server")
+
+// goodbyeFor is the client/goodbye reason for a session whose ctx ended. Music Assistant dials a
+// device again after "restart". After "user_request" it stops dialing and also ignores the device's
+// next mDNS advert, so a Show that rebooted or updated stayed out of Music Assistant until its
+// Sendspin provider was reloaded (GENBU-274). The daemon stopping is "restart", since the device
+// comes back, and only leaving for good is "user_request".
+func goodbyeFor(ctx context.Context) string {
+	if errors.Is(context.Cause(ctx), errLeft) {
+		return "user_request"
+	}
+	return "restart"
+}
+
+// leave says goodbye for the reason ctx ended (goodbyeFor).
+func (s *session) leave(ctx context.Context) {
+	if err := s.client.SendGoodbye(goodbyeFor(ctx)); err != nil {
+		slog.Debug("sendspin: saying goodbye", "err", err)
+	}
 }
 
 func micros() int64 { return time.Now().UnixMicro() }
