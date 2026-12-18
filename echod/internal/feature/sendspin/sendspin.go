@@ -32,7 +32,7 @@ type Player struct {
 	out *out
 
 	mu      sync.Mutex
-	running context.CancelFunc
+	running context.CancelCauseFunc
 	done    chan struct{} // closed once the running listener has let go of the port
 	wake    chan struct{}
 }
@@ -130,6 +130,7 @@ func (p *Player) Actions() []*esphome.Action {
 			if err != nil {
 				return nil, err
 			}
+			cause := repairing(pairedServer(), ip)
 			if err := config.Set().Sendspin().ServerIP(ip); err != nil {
 				return nil, err
 			}
@@ -141,11 +142,21 @@ func (p *Player) Actions() []*esphome.Action {
 			} else {
 				slog.Info("sendspin: Music Assistant server paired")
 			}
-			p.stop()
+			p.stop(cause)
 			p.rethink()
 			return nil, nil
 		},
 	}}
+}
+
+// repairing is why the running sessions end when the paired server goes from was to ip. Pairing
+// the same server again is a restart it dials back. Unpairing, or moving to another server, leaves
+// the old one for good.
+func repairing(was, ip string) error {
+	if ip != "" && ip == was {
+		return nil
+	}
+	return errLeft
 }
 
 func normalizeServerIP(raw string) (string, error) {
@@ -181,7 +192,7 @@ func (p *Player) Restore(c config.Config) {
 
 // Run holds the port open for as long as the switch is on.
 func (p *Player) Run(ctx context.Context) error {
-	defer p.stop()
+	defer p.stop(nil)
 
 	for {
 		p.settle(ctx)
@@ -215,12 +226,11 @@ func (p *Player) settle(parent context.Context) {
 	case want && already, !want && !already:
 		return
 	case !want:
-		p.stop()
-		p.state.Set(stateOff)
+		p.switchOff()
 		return
 	}
 
-	ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancelCause(parent)
 	done := make(chan struct{})
 	p.mu.Lock()
 	p.running, p.done = cancel, done
@@ -246,7 +256,15 @@ func (p *Player) settle(parent context.Context) {
 	slog.Info("sendspin waiting for a server", "name", name, "port", Port)
 }
 
-func (p *Player) stop() {
+// switchOff ends what is running for the switch turned off, so its sessions say goodbye for good.
+func (p *Player) switchOff() {
+	p.stop(errLeft)
+	p.state.Set(stateOff)
+}
+
+// stop ends what is running. The cause is errLeft when the device leaves its server for good, and
+// nil when the daemon stops or restarts and the device comes back (goodbyeFor).
+func (p *Player) stop(cause error) {
 	p.mu.Lock()
 	cancel, done := p.running, p.done
 	p.running, p.done = nil, nil
@@ -255,7 +273,7 @@ func (p *Player) stop() {
 	if cancel == nil {
 		return
 	}
-	cancel()
+	cancel(cause)
 
 	// Pairing stops the listener and starts it again at once, and the new one cannot have the port
 	// while the old one still holds it (GENBU-133). Closing takes moments; a stuck one is not waited
