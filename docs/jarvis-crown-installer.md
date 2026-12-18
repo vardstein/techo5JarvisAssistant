@@ -596,7 +596,14 @@ What happens with the answers:
      somebody says yes). Yes lets Genbu add prompt lines only a language model can use
      ([genbu-assistant.md](genbu-assistant.md), "The LLM extras"); Enter keeps it, and
      `--llm-assistant`/`--no-llm-assistant` answer ahead of time. It can be changed later on the house
-     card. The run ends with "Everything is on the Genbu Control Center page in Home Assistant's sidebar."
+     card. When the house's assistant is a language model, it then checks what slows one down or
+     makes it miss ("Language model"): entities exposed to Assist that are gone, Home Assistant
+     exposing every new entity, an Ollama agent that thinks before it answers, unloads after a
+     while or has a small context window, pipelines nothing uses and a Whisper add-on nothing
+     listens through. It asks before each change and saves what it changes in
+     `backups/home-assistant/` first; pipelines and add-ons it only names
+     ([voice-setup.md](voice-setup.md), "Keeping a local model fast").
+     The run ends with "Everything is on the Genbu Control Center page in Home Assistant's sidebar."
 
   The Show's actions are named after its ESPHome node (`esphome.<node>_dashboard_server` and so on).
   The tool takes the node from Home Assistant, so a Show renamed since it was installed is still
@@ -865,6 +872,7 @@ uses the Home Assistant, DashCast, Music Assistant and choice switches.
 | `--recipes`, `--no-recipes` | Recipe search by voice on this Show, when Genbu Assistant has a recipe search (step 11 above). Asked otherwise, Enter is yes. |
 | `--voice-updates`, `--no-voice-updates` | Asking this Show about firmware updates by voice (step 11 above). Asked otherwise, Enter is yes. |
 | `--llm-assistant`, `--no-llm-assistant` | Whether the house's assistant is a language model, for the whole house (step 11 above). Asked otherwise, Enter keeps what Genbu has. |
+| `--ai-check`, `--no-ai-check` | Apply the language model check's changes without asking (entities that are gone stay exposed), or skip the check. Asked otherwise, with nobody at the terminal it only reports |
 | `--voice-extras`, `--no-voice-extras` | Set up the voice extras in Home Assistant (step 6 above), or don't. Asked otherwise. |
 | `--rename-entities`, `--no-rename-entities` | For a Show renamed since it was installed: give its entities, and what uses them, the new name too, or don't. Asked otherwise. |
 | `--calendars LIST` | The calendars the Show shows, like `calendar.personal, calendar.familie` (step 9 above). `''` leaves them alone. Asked otherwise. |
