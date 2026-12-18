@@ -14,7 +14,9 @@ step are in [voice-setup.md](../voice-setup.md). This page is the order to do th
 3. Convert `openai/whisper-large-v3-turbo` to CTranslate2 float16 with
    `ct2-transformers-converter --quantization float16`. Write down the revision you converted, so a
    rebuild gives the same model
-4. Run the Wyoming faster-whisper server with that model on the card, language `de`
+4. Run the Wyoming faster-whisper server with that model on the card, language `de`, beam size 5
+   and the initial prompt `Genbu stellt Timer, Wecker und Erinnerungen in der Küche und im Wohnzimmer.`
+   ([why](../voice-setup.md#whisper))
 5. Make the Whisper service start after Ollama has loaded its model. Ollama needs more free card
    memory while it loads than once it runs, so on a 6 GB card Whisper loaded first pushes part of
    the model onto the CPU

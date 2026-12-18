@@ -492,12 +492,28 @@ cores) `small` with beam size 5 took a bit over 5 seconds per request. Beam size
 about 4.4, `small-int8` to about 4.2, with the same text on our test sentences. Most of what is left
 is the fixed part, which only a faster CPU or a graphics card makes shorter.
 
-**Keep the initial prompt short, or leave it empty.** The initial prompt is meant to nudge spelling
-(names, words Whisper gets wrong). On silence or noise Whisper tends to hand the prompt back as if
-someone had said it. A word list such as "Wetter, Musik, Spiele Musik, Wohnzimmer, Licht" comes
-back as the transcript, and a conversation agent will act on "Spiele Musik". A sentence with a
-few proper names in it is safer than a list of commands. Ours is "Gespräch mit Jarvis über Home
-Assistant und Taco."
+**Name the command words in the initial prompt, never whole commands.** The initial prompt nudges
+spelling (names, words Whisper gets wrong). On silence or noise Whisper tends to hand the prompt
+back as if someone had said it. A word list such as "Wetter, Musik, Spiele Musik, Wohnzimmer, Licht"
+comes back as the transcript, and a conversation agent will act on "Spiele Musik". An example
+command at the end of a sentence does the same: with "Timer fünf Minuten." added, half of our
+empty test clips came back as "Timer fünf Minuten.", which sets a timer from an empty room. A plain
+sentence that names the words works best. Ours is "Genbu stellt Timer, Wecker und Erinnerungen in
+der Küche und im Wohnzimmer."
+
+We compared seven prompts on 574 clips: 56 German requests (timers, alarms, lights, music, half
+sentences, filler words, grumpy wording) said by a Piper voice over street, film, news and TV
+sound, and 14 clips with no speech at all. The main ones:
+
+| Initial prompt | Text exactly right | "Timer" kept | Home Assistant handles it alone |
+|---|---|---|---|
+| None | 41% | 65 of 165 | 147 of 311 |
+| `Gespräch mit Jarvis über Home Assistant und Taco.` (our old one) | 43% | 65 of 165 | 150 of 311 |
+| `Genbu stellt Timer, Wecker und Erinnerungen in der Küche und im Wohnzimmer.` | 55% | 98 of 165 | 187 of 311 |
+
+A Piper voice says every word cleanly, so read the numbers as a comparison between prompts and not
+as what your room will get. Sentences that start with "Timer" stay hard for Whisper with every
+prompt we tried; a later spoken word fares much better.
 
 On silence Whisper also writes what it learned from TV subtitles: "Untertitel im Auftrag des ZDF",
 "Vielen Dank fürs Zuschauen". The "Was du hörst" lines in the prompt above catch those.
