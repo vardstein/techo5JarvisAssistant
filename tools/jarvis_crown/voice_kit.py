@@ -245,9 +245,14 @@ def clock() -> dict:
         "description": 'Answers "Wie spät ist es?" and how Whisper mishears it locally, so the model never '
                        "gets a time question.",
         "triggers": [{"trigger": "conversation", "command": [
-            "(wie viel|wieviel|wie viele) uhr [ist|hat|haben] [es|das|wir] [gerade|jetzt]",
-            "wie spät [ist|hat|haben] [es|das|wir] [gerade|jetzt]",
-            "(was|wie) ist die uhrzeit [gerade|jetzt]"]}],
+            # "Ey, wie spät isses" is how it is said at home (GENBU-298).
+            "[(ey|hey|sag mal|sag mir)] (wie viel|wieviel|wie viele) uhr [ist|isses|ists|hat|haben] [es|das|wir] "
+            "[gerade|jetzt]",
+            "[(ey|hey|sag mal|sag mir)] wie spät [ist|isses|ists|is|hat|haben] [es|das|wir|wir es] [gerade|jetzt]",
+            "(was|wie) ist die uhrzeit [gerade|jetzt]",
+            # These three were in the house's older clock automation; the installer's took its place.
+            "welche uhrzeit (ist es|haben wir) [gerade|jetzt]",
+            "[(ey|hey)] sag [mir] [mal] die uhrzeit"]}],
         "actions": [{"set_conversation_response": CLOCK}],
         "mode": "parallel",
     }
@@ -375,6 +380,8 @@ def forecast(house: House) -> dict:
                        "the model guessing it.",
         "triggers": [{"trigger": "conversation", "command": [
             "wie (wird|ist) das wetter (morgen|übermorgen)",
+            # "Wie wird's Wetter morgen" (GENBU-298).
+            "wie (wird's|wirds|wird es) [das] wetter (morgen|übermorgen)",
             "wie wird (morgen|übermorgen) das wetter",
             "was sagt der wetterbericht für (morgen|übermorgen)",
             "(regnet|wird) es (morgen|übermorgen) [regnen]",
@@ -424,7 +431,10 @@ WECKER_VARIABLES = {
             "| regex_replace('^_+|_+$', '') if techo5 else '' }}",
     # What was said for the time, with number words as digits: "in einer Minute" is "in 1 minute".
     "spoken": "{%- set words = " + repr(NUMBER_WORDS) + " -%}{%- set ns = namespace(out=[]) -%}"
-              "{%- for w in ((trigger.slots.when | default('')) | string | lower | replace('.', ':')).split() -%}"
+              # Trigger id said drops halb or viertel from the slot, so it reads the sentence after "Wecker".
+              r"{%- set said = (trigger.sentence | default('') | string | lower | regex_replace('^.*?\\bwecker\\b', '')) "
+              "if trigger.id == 'said' else (trigger.slots.when | default('')) | string | lower -%}"
+              "{%- for w in (said | replace('.', ':')).split() -%}"
               "{%- set ns.out = ns.out + [words.get(w | trim(',:;!?'), w) | string] -%}"
               "{%- endfor -%}{{ ns.out | join(' ') }}",
     "nums": "{{ spoken | regex_findall('[0-9]{1,2}') | map('int') | list }}",
@@ -504,6 +514,11 @@ def wecker() -> dict:
                 # "Weg mich" is how Whisper often writes "Weck mich".
                 "(weck|wecke|weg) mich [bitte] [morgen|heute] [früh] (um|in) {when}",
                 "wecker [morgen|heute] [früh] (auf|für|um|in) {when}"]},
+            # Cut short: "Wecker halb sieben", "Wecker sieben Uhr" (GENBU-298). A bare "Wecker sieben" is left to
+            # the model, as a wildcard right after "Wecker" would also take "Wecker aus" while one rings.
+            {"trigger": "conversation", "id": "said", "command": [
+                "wecker [morgen|heute] [früh] (halb|viertel nach|viertel vor|dreiviertel|vierte nacht) {when}",
+                "wecker [morgen|heute] [früh] {when} uhr"]},
             # Home Assistant takes the first sentence that fits, so the ones with a topic come first.
             {"trigger": "conversation", "id": "reminder", "command": [
                 "(erinner|erinnere) mich [bitte] (in|um) {when} (an|daran) {what}",

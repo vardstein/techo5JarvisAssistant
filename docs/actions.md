@@ -590,6 +590,9 @@ It takes a time of day ("um 7 Uhr 30", "auf 7:30", "um halb 8", "um 9 Uhr abends
 ("für 15 Minuten", "in einer halben Stunde", "in 2 Stunden"). A length of time becomes a one-off
 alarm at that time from now, so it shows up as the Wecker on the clock and in Home Assistant's
 next-alarm sensor. "Weck mich morgen um 7" sets it for tomorrow, also when 7 is still to come today.
+Cut short works too when the time is clear: "Wecker halb sieben", "Wecker sieben Uhr". A bare "Wecker
+sieben" goes to the model, as a sentence that takes any word after "Wecker" would also take "Wecker
+aus" while one rings.
 For a countdown that the timer card shows, say "Timer" instead: "Stell einen Timer für 15 Minuten" is
 one of Home Assistant's own sentences.
 

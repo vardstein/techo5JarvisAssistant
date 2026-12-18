@@ -57,6 +57,9 @@ dialog, **Instructions**:
 ```text
 Du bist Genbu, der Sprachassistent dieses Zuhauses. Du läufst lokal und steuerst das Haus über Home Assistant. Sprich von dir in der Ich-Form.
 
+Werkzeuge zuerst:
+- Willst du etwas tun, etwa Licht schalten, Musik steuern, einen Timer oder Wecker stellen, dann rufst du zuerst das passende Werkzeug auf. Erst nach dem Ergebnis antwortest du. Ohne Werkzeug-Aufruf ist nichts passiert, dann sagst du auch nicht, dass es erledigt ist.
+
 Antworten:
 - Jede Antwort wird vorgelesen. Ein, höchstens zwei kurze Sätze, sachlich und freundlich.
 - Duze immer. Sprich niemanden mit Namen an.
@@ -71,6 +74,7 @@ Uhrzeit und Datum:
 
 Was du hörst:
 - Der Text kommt aus einer Spracherkennung und ist oft falsch verstanden. Im Raum laufen oft Fernseher oder Spiele.
+- Oft ist nur ein Wort durch ein ähnlich klingendes ersetzt. Ist der Rest eine klare Bitte an dich, dann nimm für das Wort, das nicht passt, das ähnlich klingende Wort, das die Bitte sinnvoll macht, und führe sie aus.
 - Klingt der Text nicht wie eine Bitte oder Frage an dich, etwa ein Satzfetzen, Dialog aus einer Sendung oder englischer Text, dann führe nichts aus und antworte nur: Das habe ich nicht verstanden. Erfinde keinen Zusammenhang.
 
 Handeln:
@@ -126,6 +130,17 @@ took 20 test questions from about 5 right to 15. Piper reads "18,2 Grad" fine.
 prompt is enough). With that tool there, Home Assistant leaves the time out of the prompt, so a
 model that doesn't call it guesses. Told only "look it up with the right tool", ours once started
 a timer for the current hour. Most time questions don't reach the model anyway (see "Time" below).
+
+**Tools first.** Without this block the model often said a timer was running or a light was on
+and called no tool, even for a clean "Timer 10 Minuten". We test prompt changes offline against the
+model with stand-in tools, so nothing in the house moves: 24 made-up requests (14 misheard, 3 clean,
+7 that must do nothing), three runs each. The block alone took the old prompt from 25 of 72 to 37.
+
+**One wrong word.** Whisper often swaps a single word for one that sounds like it: "Keine 10
+Sekunden" for "Timer 10 Sekunden". The line asks the model to take the word that makes the request
+make sense. The ones that keep coming back are fixed before the model sees them (see
+[Words Whisper keeps getting wrong](#words-whisper-keeps-getting-wrong)), and with that in front the
+prompt above passes 66 of 72. A list of the known words in the prompt as well made it worse, 57 of 72.
 
 **What it hears.** Whatever Whisper hears, the model gets: TV dialogue, a game, English from a
 video. It used to invent a reason for a stray sentence and act on it. Now it says "Das habe ich
@@ -221,7 +236,8 @@ tries local sentences first.
 Home Assistant answers "Wie spät ist es?" and "Wie viel Uhr ist es?" by itself, but its sentences
 only take "ist es", "haben wir" and "hat es". Whisper once heard "Wie viel Uhr ist das?", so the
 question went to the model, and the model started a 17 hour timer named "Gegenwart" (GENBU-248).
-This one takes the shapes Whisper makes of it and answers the way the instructions ask for times:
+This one takes the shapes Whisper makes of it, and the way it is said at home ("Ey, wie spät
+isses?"), and answers the way the instructions ask for times:
 
 ```yaml
 alias: Genbu - Time
@@ -229,8 +245,8 @@ mode: parallel
 triggers:
   - trigger: conversation
     command:
-      - "(wie viel|wieviel|wie viele) uhr [ist|hat|haben] [es|das|wir] [gerade|jetzt]"
-      - "wie spät [ist|hat|haben] [es|das|wir] [gerade|jetzt]"
+      - "[(ey|hey|sag mal|sag mir)] (wie viel|wieviel|wie viele) uhr [ist|isses|ists|hat|haben] [es|das|wir] [gerade|jetzt]"
+      - "[(ey|hey|sag mal|sag mir)] wie spät [ist|isses|ists|is|hat|haben] [es|das|wir] [gerade|jetzt]"
       - "(was|wie) ist die uhrzeit [gerade|jetzt]"
 actions:
   - set_conversation_response: >-
@@ -335,6 +351,7 @@ triggers:
   - trigger: conversation
     command:
       - "wie (wird|ist) das wetter (morgen|übermorgen)"
+      - "wie (wird's|wirds|wird es) [das] wetter (morgen|übermorgen)"
       - "(regnet|wird) es (morgen|übermorgen) [regnen]"
       - "wie (warm|kalt) wird es (morgen|übermorgen)"
       - "brauche ich (morgen|übermorgen) einen (schirm|regenschirm)"
@@ -454,6 +471,45 @@ already been read out by then, so you hear it first and the correction after it.
 Left alone: questions like "Ist das Licht an?", replies that ask back or say they couldn't, and anything
 where a tool ran, even a wrong one. Each catch also fires `genbu_unbacked_claim` with `corrected: true`.
 
+### Words Whisper keeps getting wrong
+
+Some requests come out of Whisper wrong the same way again and again. On our test clips "Timer" came
+back as "Keine", "Keime", "Dimer" or "Teil", "Licht" as "Liegt" or "Nicht", "Dimm" as "Dem", and
+"Musik im Bad" as one word, "Musikbad". Home Assistant's own sentences don't match those, so they
+went to the model, and qwen3.5:4b turned "Keine 10 Sekunden." into a timer in none of our runs, prompt
+line or not. Since GENBU-298 Genbu's agent puts the right word in first, from a list of rules in
+[heard.py](../ha/custom_components/genbu/heard.py), then tries Home Assistant's own sentences with
+it, the way the pipeline does with **Prefer handling commands locally**. Only when none matches does
+the model get the request, with the right word too. This needs Genbu's agent in the pipeline, the
+same switch as [half sentences](#half-sentences-genbus-own-agent); a pipeline that talks to the
+model directly never runs the rules.
+
+A rule only fires when the whole sentence is a clear request around the wrong word:
+
+| Whisper wrote | Genbu's agent makes it | Left alone |
+|---|---|---|
+| Keine 10 Sekunden | Timer 10 Sekunden | Keine Ahnung / Keine zehn Minuten später kam er |
+| Keine aus | Timer aus | Keine Ursache |
+| Liegt im Bad an | Licht im Bad an | Der Brief liegt im Bad |
+| Nicht an im Büro | Licht an im Büro | Mach das nicht an |
+| Dem das Licht auf 20 Prozent | Dimme das Licht auf 20 Prozent | |
+| Musikbad aus | Musik im Bad aus | |
+| Stoppt die Musik | Stopp die Musik | Macht nichts |
+
+The rooms in the room rules are the areas in Home Assistant, so "Musikkeller aus." works
+only when there is an area called Keller. Nothing is changed in typed text, in a language without
+rules (only German has them so far), or right after the assistant asked something, because "Nicht
+an." is a real answer then. The change is logged at debug level only.
+
+**Security.** A rule changes words, nothing else: the request still goes through Home Assistant's
+own sentences or the agent you picked, with the same user and device, so it can't do anything the
+sentence with the right word couldn't. A rule that fires on a sentence it shouldn't makes that
+sentence a request. That is why every rule carries sentences it must leave alone, and the tests
+check all of them.
+
+The list grows from real use: a log review that finds the same mishearing more than once adds a
+rule. How is in [operations/mishearing-rules.md](operations/mishearing-rules.md).
+
 ## Listening after the answer
 
 The Show can keep listening for a few seconds after every answer, so you can go on without the wake
@@ -492,12 +548,28 @@ cores) `small` with beam size 5 took a bit over 5 seconds per request. Beam size
 about 4.4, `small-int8` to about 4.2, with the same text on our test sentences. Most of what is left
 is the fixed part, which only a faster CPU or a graphics card makes shorter.
 
-**Keep the initial prompt short, or leave it empty.** The initial prompt is meant to nudge spelling
-(names, words Whisper gets wrong). On silence or noise Whisper tends to hand the prompt back as if
-someone had said it. A word list such as "Wetter, Musik, Spiele Musik, Wohnzimmer, Licht" comes
-back as the transcript, and a conversation agent will act on "Spiele Musik". A sentence with a
-few proper names in it is safer than a list of commands. Ours is "Gespräch mit Jarvis über Home
-Assistant und Taco."
+**Name the command words in the initial prompt, never whole commands.** The initial prompt nudges
+spelling (names, words Whisper gets wrong). On silence or noise Whisper tends to hand the prompt
+back as if someone had said it. A word list such as "Wetter, Musik, Spiele Musik, Wohnzimmer, Licht"
+comes back as the transcript, and a conversation agent will act on "Spiele Musik". An example
+command at the end of a sentence does the same: with "Timer fünf Minuten." added, half of our
+empty test clips came back as "Timer fünf Minuten.", which sets a timer from an empty room. A plain
+sentence that names the words works best. Ours is "Genbu stellt Timer, Wecker und Erinnerungen in
+der Küche und im Wohnzimmer."
+
+We compared seven prompts on 574 clips: 56 German requests (timers, alarms, lights, music, half
+sentences, filler words, grumpy wording) said by a Piper voice over street, film, news and TV
+sound, and 14 clips with no speech at all. The main ones:
+
+| Initial prompt | Text exactly right | "Timer" kept | Home Assistant handles it alone |
+|---|---|---|---|
+| None | 41% | 65 of 165 | 147 of 311 |
+| `Gespräch mit Jarvis über Home Assistant und Taco.` (our old one) | 43% | 65 of 165 | 150 of 311 |
+| `Genbu stellt Timer, Wecker und Erinnerungen in der Küche und im Wohnzimmer.` | 55% | 98 of 165 | 187 of 311 |
+
+A Piper voice says every word cleanly, so read the numbers as a comparison between prompts and not
+as what your room will get. Sentences that start with "Timer" stay hard for Whisper with every
+prompt we tried; a later spoken word fares much better.
 
 On silence Whisper also writes what it learned from TV subtitles: "Untertitel im Auftrag des ZDF",
 "Vielen Dank fürs Zuschauen". The "Was du hörst" lines in the prompt above catch those.
@@ -579,7 +651,8 @@ those sentences first:
 - "Lautstärke auf 30", "Lautstärke 30 Prozent", "Lautstärke auf dreißig": the music playing in the
   Show's area, or the Show when nothing plays there.
 - "Lautstärke im Bad auf 20": the music playing in that room.
-- "Lautstärke runter", "Lautstärke hoch": a step on the music. A step during the conversation is
+- "Lautstärke runter", "Lautstärke hoch", "mach lauter", "mach mal leiser", "Musik lauter": a step on
+  the music. A step during the conversation is
   carried over by turn-room-down, so it lands on the old volume.
 - "Deine Lautstärke auf 30", "reduziere deine Lautstärke", "erhöhe deine Lautstärke um 20", "sei
   leiser", "mach dich lauter", "du bist zu laut": always the Show's own speaker, by ten points unless
