@@ -480,7 +480,9 @@ went to the model, and qwen3.5:4b turned "Keine 10 Sekunden." into a timer in no
 line or not. Since GENBU-298 Genbu's agent puts the right word in first, from a list of rules in
 [heard.py](../ha/custom_components/genbu/heard.py), then tries Home Assistant's own sentences with
 it, the way the pipeline does with **Prefer handling commands locally**. Only when none matches does
-the model get the request, with the right word too.
+the model get the request, with the right word too. This needs Genbu's agent in the pipeline, the
+same switch as [half sentences](#half-sentences-genbus-own-agent); a pipeline that talks to the
+model directly never runs the rules.
 
 A rule only fires when the whole sentence is a clear request around the wrong word:
 
