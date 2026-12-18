@@ -456,6 +456,43 @@ already been read out by then, so you hear it first and the correction after it.
 Left alone: questions like "Ist das Licht an?", replies that ask back or say they couldn't, and anything
 where a tool ran, even a wrong one. Each catch also fires `genbu_unbacked_claim` with `corrected: true`.
 
+### Words Whisper keeps getting wrong
+
+Some requests come out of Whisper wrong the same way again and again. On our test clips "Timer" came
+back as "Keine", "Keime", "Dimer" or "Teil", "Licht" as "Liegt" or "Nicht", "Dimm" as "Dem", and
+"Musik im Bad" as one word, "Musikbad". Home Assistant's own sentences don't match those, so they
+went to the model, and qwen3.5:4b turned "Keine 10 Sekunden." into a timer in none of our runs, prompt
+line or not. Since GENBU-298 Genbu's agent puts the right word in first, from a list of rules in
+[heard.py](../ha/custom_components/genbu/heard.py), then tries Home Assistant's own sentences with
+it, the way the pipeline does with **Prefer handling commands locally**. Only when none matches does
+the model get the request, with the right word too.
+
+A rule only fires when the whole sentence is a clear request around the wrong word:
+
+| Whisper wrote | Genbu's agent makes it | Left alone |
+|---|---|---|
+| Keine 10 Sekunden | Timer 10 Sekunden | Keine Ahnung / Keine zehn Minuten später kam er |
+| Keine aus | Timer aus | Keine Ursache |
+| Liegt im Bad an | Licht im Bad an | Der Brief liegt im Bad |
+| Nicht an im Büro | Licht an im Büro | Mach das nicht an |
+| Dem das Licht auf 20 Prozent | Dimme das Licht auf 20 Prozent | |
+| Musikbad aus | Musik im Bad aus | |
+| Stoppt die Musik | Stopp die Musik | Macht nichts |
+
+The rooms in the room rules are the areas in Home Assistant, so "Musikkeller aus." works
+only when there is an area called Keller. Nothing is changed in typed text, in a language without
+rules (only German has them so far), or right after the assistant asked something, because "Nicht
+an." is a real answer then. The change is logged at debug level only.
+
+**Security.** A rule changes words, nothing else: the request still goes through Home Assistant's
+own sentences or the agent you picked, with the same user and device, so it can't do anything the
+sentence with the right word couldn't. A rule that fires on a sentence it shouldn't makes that
+sentence a request. That is why every rule carries sentences it must leave alone, and the tests
+check all of them.
+
+The list grows from real use: a log review that finds the same mishearing more than once adds a
+rule. How is in [operations/mishearing-rules.md](operations/mishearing-rules.md).
+
 ## Listening after the answer
 
 The Show can keep listening for a few seconds after every answer, so you can go on without the wake

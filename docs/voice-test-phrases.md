@@ -28,6 +28,7 @@ wrote (the assistant's debug view in Home Assistant shows what it heard).
 | "Wecker halb sieben." | "Wecker steht auf 06:30 Uhr." Said cut short, it still stays local. |
 | "Weck mich in 10 Sekunden." | It says that is under a minute, so a timer runs, and the timer rings 10 seconds later. Before GENBU-296 this set an alarm for 10 o'clock. |
 | "Spiel Musik." / "Mach Musik an." | A random song from the library starts on the room's speaker, then "Musik läuft." |
+| "Timer 10 Sekunden." | A timer runs and rings 10 seconds later, also when the debug view shows Whisper wrote "Keine 10 Sekunden" or "Dimer 10 Sekunden". Since GENBU-298 Genbu's agent puts the right word in ([Words Whisper keeps getting wrong](voice-setup.md#words-whisper-keeps-getting-wrong)). |
 
 ## Volume
 
