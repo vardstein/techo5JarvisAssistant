@@ -8,7 +8,7 @@
 
 Echo Show 5 and Show 8 · Alpine Linux and one Go daemon · Signed updates in three channels · Fork of TECHO5
 
-[Devices](#compatible-devices) · [Install](#install) · [Genbu Assistant](#genbu-assistant) · [Updates](#updates-and-channels) · [Credits](#upstream-and-credits) · [Docs](docs/)
+[Devices](#compatible-devices) · [Install](#install) · [Genbu Assistant](#genbu-assistant) · [Updates](#updates-and-channels) · [Credits](#upstream-and-credits) · [Support TECHO5](#supporting-techo5) · [Docs](docs/)
 
 </div>
 
@@ -179,6 +179,12 @@ numbers, MAC and IP addresses, Wi-Fi names, tokens and people's names.
 Genbu Show is TECHO5 underneath. TECHO5 started from [EchoLocal](https://github.com/ygelfand/echolocal)
 by Yuri Gelfand, which turned the Echo Dot 2 into an ESPHome satellite with a single Go daemon. Most of
 what makes a Show run under Linux is their work. TECHO5's credits follow as upstream lists them.
+
+### Supporting TECHO5
+
+Genbu Show wouldn't exist without TECHO5. Anyone who finds this fork useful can support the original
+project and its creator on [TECHO5's Buy Me a Coffee page](https://buymeacoffee.com/huskerminion).
+Support given there goes to TECHO5's creator alone.
 
 ### The path here
 
