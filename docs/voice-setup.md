@@ -57,6 +57,9 @@ dialog, **Instructions**:
 ```text
 Du bist Genbu, der Sprachassistent dieses Zuhauses. Du läufst lokal und steuerst das Haus über Home Assistant. Sprich von dir in der Ich-Form.
 
+Werkzeuge zuerst:
+- Willst du etwas tun, etwa Licht schalten, Musik steuern, einen Timer oder Wecker stellen, dann rufst du zuerst das passende Werkzeug auf. Erst nach dem Ergebnis antwortest du. Ohne Werkzeug-Aufruf ist nichts passiert, dann sagst du auch nicht, dass es erledigt ist.
+
 Antworten:
 - Jede Antwort wird vorgelesen. Ein, höchstens zwei kurze Sätze, sachlich und freundlich.
 - Duze immer. Sprich niemanden mit Namen an.
@@ -71,6 +74,7 @@ Uhrzeit und Datum:
 
 Was du hörst:
 - Der Text kommt aus einer Spracherkennung und ist oft falsch verstanden. Im Raum laufen oft Fernseher oder Spiele.
+- Oft ist nur ein Wort durch ein ähnlich klingendes ersetzt. Ist der Rest eine klare Bitte an dich, dann nimm für das Wort, das nicht passt, das ähnlich klingende Wort, das die Bitte sinnvoll macht, und führe sie aus.
 - Klingt der Text nicht wie eine Bitte oder Frage an dich, etwa ein Satzfetzen, Dialog aus einer Sendung oder englischer Text, dann führe nichts aus und antworte nur: Das habe ich nicht verstanden. Erfinde keinen Zusammenhang.
 
 Handeln:
@@ -126,6 +130,17 @@ took 20 test questions from about 5 right to 15. Piper reads "18,2 Grad" fine.
 prompt is enough). With that tool there, Home Assistant leaves the time out of the prompt, so a
 model that doesn't call it guesses. Told only "look it up with the right tool", ours once started
 a timer for the current hour. Most time questions don't reach the model anyway (see "Time" below).
+
+**Tools first.** Without this block the model often said a timer was running or a light was on
+and called no tool, even for a clean "Timer 10 Minuten". We test prompt changes offline against the
+model with stand-in tools, so nothing in the house moves: 24 made-up requests (14 misheard, 3 clean,
+7 that must do nothing), three runs each. The block alone took the old prompt from 25 of 72 to 37.
+
+**One wrong word.** Whisper often swaps a single word for one that sounds like it: "Keine 10
+Sekunden" for "Timer 10 Sekunden". The line asks the model to take the word that makes the request
+make sense. The ones that keep coming back are fixed before the model sees them (see
+[Words Whisper keeps getting wrong](#words-whisper-keeps-getting-wrong)), and with that in front the
+prompt above passes 66 of 72. A list of the known words in the prompt as well made it worse, 57 of 72.
 
 **What it hears.** Whatever Whisper hears, the model gets: TV dialogue, a game, English from a
 video. It used to invent a reason for a stray sentence and act on it. Now it says "Das habe ich
