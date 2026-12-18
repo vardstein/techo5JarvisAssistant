@@ -32,6 +32,9 @@ triggers:
   id: room
   command:
   - "[(stell|stelle|setz|setze|mach|mache)] [die] [musik] lautstärke [auf] {wert}"
+  # "Mach lauter", "Boah, mach mal leiser" (GENBU-298); "mach dich leiser" stays the Show's own.
+  - "[(boah|boa|ey|hey|oh)] (mach|mache) [doch] [mal] [bitte] [(es|das|die musik)] [(etwas|ein bisschen|ein wenig|viel)] (lauter|leiser) [bitte]"
+  - "[die] musik [bitte] [(etwas|ein bisschen|ein wenig|viel)] (lauter|leiser) [bitte]"
 - trigger: conversation
   id: own
   command:

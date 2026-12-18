@@ -661,7 +661,7 @@ class WeckerTests(unittest.TestCase):
     def test_reminders_and_seconds_go_to_the_show_too(self):
         # GENBU-296: a reminder goes to reminder_set, and less than a minute to a timer, since the Show
         # keeps alarms and reminders to the minute.
-        for item in (kit.wecker(), kit.alarm_en()):
+        for item, ids in ((kit.wecker(), [None, "said", "reminder"]), (kit.alarm_en(), [None, "reminder"])):
             actions = {c["sequence"][0].get("action"): c for c in item["actions"][1]["choose"]}
             self.assertEqual(actions["esphome.{{ node }}_timer_start"]["conditions"], "{{ short and secs | int < 60 }}")
             self.assertEqual(actions["esphome.{{ node }}_timer_start"]["sequence"][0]["data"]["duration"],
@@ -670,7 +670,7 @@ class WeckerTests(unittest.TestCase):
             self.assertEqual(reminder["conditions"], "{{ trigger.id == 'reminder' }}")
             # reminder_set answers, and Home Assistant refuses such a call without somewhere to put the answer.
             self.assertIn("response_variable", reminder["sequence"][0])
-            self.assertEqual([t.get("id") for t in item["triggers"]], [None, "reminder"])
+            self.assertEqual([t.get("id") for t in item["triggers"]], ids)
 
     def test_the_node_is_made_from_the_name_like_the_daemon_makes_it(self):
         node = kit.WECKER_VARIABLES["node"]
@@ -733,7 +733,7 @@ class SentenceTests(unittest.TestCase):
                            "wecker": kit.wecker(), "where": kit.where_are_we(house),
                            "temperature": kit.room_temperature(house), "humidity": kit.room_humidity(house),
                            "forecast": kit.forecast(house), "greeting": kit.greeting(house),
-                           "update": kit.genbu_update(),
+                           "update": kit.genbu_update(), "clock": kit.clock(),
                            "music_en": kit.local_music_en(house), "stop_en": kit.local_music_stop_en(house),
                            "alarm_en": kit.alarm_en(), "where_en": kit.where_are_we_en(house),
                            "temperature_en": kit.room_temperature_en(house),
@@ -786,6 +786,29 @@ class SentenceTests(unittest.TestCase):
             got = self.heard(text)
             self.assertEqual([n for n, _ in got], ["stop:room"], text)
         self.assertEqual(self.heard("Macht die Musik aus"), [("stop:", "{}")])
+
+    def test_short_home_wording_is_heard_locally(self):
+        # GENBU-298: these went to the model in the speech to text bench.
+        for text, want in [
+                ("Mach lauter", [("volume:room", "{}")]),
+                ("Boah, mach mal leiser", [("volume:room", "{}")]),
+                ("Mach die Musik etwas leiser bitte", [("volume:room", "{}")]),
+                ("Musik lauter", [("volume:room", "{}")]),
+                ("Mach dich leiser", [("volume:own", "{}")]),
+                ("Ey, wie spät isses?", [("clock:", "{}")]),
+                ("Sag mal, wie spät ist es", [("clock:", "{}")]),
+                ("Wie wird's Wetter morgen?", [("forecast:", "{}")]),
+                ("Wie wirds das Wetter übermorgen", [("forecast:", "{}")]),
+                ("Wecker halb sieben", [("wecker:said", "{'when': 'sieben'}")]),
+                ("Wecker morgen früh Viertel nach sieben", [("wecker:said", "{'when': 'sieben'}")]),
+                ("Wecker sieben Uhr.", [("wecker:said", "{'when': 'sieben'}")])]:
+            self.assertEqual(self.heard(text), want, text)
+
+    def test_cut_short_wording_that_stays_with_the_model(self):
+        # No wildcard right after "Wecker": "Wecker aus" while it rings must not set one.
+        for text in ["Wecker aus", "Wecker sieben", "Wecker", "Spiel etwas leiser", "Lauter"]:
+            self.assertNotIn("wecker:said", [n for n, _ in self.heard(text)], text)
+        self.assertEqual(self.heard("Wecker aus"), [])
 
     def test_what_home_assistant_gets_right_is_left_to_it(self):
         for text in ["Stopp", "Pause", "Halt", "Musik aus", "Stopp die Musik", "Musik pausieren", "Weiter",
@@ -1053,6 +1076,20 @@ class AlarmTemplateTests(unittest.TestCase):
             self.assertEqual(self.render(item, when, sentence)["days"], want, sentence)
         # A reminder said with morgen is left alone: the sentences have no room for it.
         self.assertEqual(self.render(kit.wecker(), "7 Uhr", "Erinnere mich morgen um 7 Uhr", "reminder")["days"], "once")
+
+    def test_a_cut_short_wecker_reads_the_sentence(self):
+        # GENBU-298: the said trigger's slot has no halb or viertel, so the time comes from the sentence.
+        for sentence, when, at, days in [
+                ("Wecker halb sieben", "sieben", "06:30", "once"),
+                ("Wecker, halb sieben.", "sieben.", "06:30", "once"),
+                ("Wecker morgen früh Viertel nach sieben", "sieben", "07:15", "tomorrow"),
+                ("Wecker dreiviertel acht", "acht", "07:45", "once"),
+                ("Wecker sieben Uhr.", "sieben", "07:00", "once"),
+                ("Wecker 6.30 Uhr", "6.30", "06:30", "once")]:
+            ctx = self.render(kit.wecker(), when, sentence, "said")
+            self.assertEqual((ctx["at"], ctx["days"]), (at, days), sentence)
+        # Other trigger ids still read the slot.
+        self.assertEqual(self.render(kit.wecker(), "7 Uhr", "Halb sieben, stell einen Wecker auf 7 Uhr")["at"], "07:00")
 
     def test_the_label_is_what_to_remember(self):
         self.assertEqual(self.render(kit.wecker(), "20 Minuten", tid="reminder", what="die Wäsche")["what"], "die Wäsche")

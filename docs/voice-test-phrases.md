@@ -25,6 +25,7 @@ wrote (the assistant's debug view in Home Assistant shows what it heard).
 | "Stell einen Wecker für 2 Minuten." | "Wecker klingelt in 2 Minuten, um …", "Wecker HH:MM" shows under the clock, and it rings then. |
 | "Weck mich morgen um 7 Uhr." | "Wecker steht auf morgen 07:00 Uhr." The alarm list on the Show has it for tomorrow only. |
 | "Erinnere mich in 2 Minuten an die Wäsche." | "Erinnerung um HH:MM Uhr: die Wäsche." The Show chimes then and says "die Wäsche". |
+| "Wecker halb sieben." | "Wecker steht auf 06:30 Uhr." Said cut short, it still stays local. |
 | "Weck mich in 10 Sekunden." | It says that is under a minute, so a timer runs, and the timer rings 10 seconds later. Before GENBU-296 this set an alarm for 10 o'clock. |
 | "Spiel Musik." / "Mach Musik an." | A random song from the library starts on the room's speaker, then "Musik läuft." |
 
@@ -36,6 +37,7 @@ Start some music on the room's speaker first.
 | --- | --- |
 | "Lautstärke auf 30." | The music goes to 30 %, the Show's own volume stays. |
 | "Lautstärke runter." | The music goes down a step. |
+| "Mach mal lauter." | The music goes up a step, the Show's own volume stays. |
 | "Deine Lautstärke auf 30." | The Show itself goes to 30 %, the music stays. |
 | "Sei leiser." | The Show goes down ten points. |
 | "Lautstärke im Bad auf 20." with nothing playing there | It says no music is playing in that room, and nothing changes. |

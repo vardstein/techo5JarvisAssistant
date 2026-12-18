@@ -221,7 +221,8 @@ tries local sentences first.
 Home Assistant answers "Wie spät ist es?" and "Wie viel Uhr ist es?" by itself, but its sentences
 only take "ist es", "haben wir" and "hat es". Whisper once heard "Wie viel Uhr ist das?", so the
 question went to the model, and the model started a 17 hour timer named "Gegenwart" (GENBU-248).
-This one takes the shapes Whisper makes of it and answers the way the instructions ask for times:
+This one takes the shapes Whisper makes of it, and the way it is said at home ("Ey, wie spät
+isses?"), and answers the way the instructions ask for times:
 
 ```yaml
 alias: Genbu - Time
@@ -229,8 +230,8 @@ mode: parallel
 triggers:
   - trigger: conversation
     command:
-      - "(wie viel|wieviel|wie viele) uhr [ist|hat|haben] [es|das|wir] [gerade|jetzt]"
-      - "wie spät [ist|hat|haben] [es|das|wir] [gerade|jetzt]"
+      - "[(ey|hey|sag mal|sag mir)] (wie viel|wieviel|wie viele) uhr [ist|isses|ists|hat|haben] [es|das|wir] [gerade|jetzt]"
+      - "[(ey|hey|sag mal|sag mir)] wie spät [ist|isses|ists|is|hat|haben] [es|das|wir] [gerade|jetzt]"
       - "(was|wie) ist die uhrzeit [gerade|jetzt]"
 actions:
   - set_conversation_response: >-
@@ -335,6 +336,7 @@ triggers:
   - trigger: conversation
     command:
       - "wie (wird|ist) das wetter (morgen|übermorgen)"
+      - "wie (wird's|wirds|wird es) [das] wetter (morgen|übermorgen)"
       - "(regnet|wird) es (morgen|übermorgen) [regnen]"
       - "wie (warm|kalt) wird es (morgen|übermorgen)"
       - "brauche ich (morgen|übermorgen) einen (schirm|regenschirm)"
@@ -595,7 +597,8 @@ those sentences first:
 - "Lautstärke auf 30", "Lautstärke 30 Prozent", "Lautstärke auf dreißig": the music playing in the
   Show's area, or the Show when nothing plays there.
 - "Lautstärke im Bad auf 20": the music playing in that room.
-- "Lautstärke runter", "Lautstärke hoch": a step on the music. A step during the conversation is
+- "Lautstärke runter", "Lautstärke hoch", "mach lauter", "mach mal leiser", "Musik lauter": a step on
+  the music. A step during the conversation is
   carried over by turn-room-down, so it lands on the old volume.
 - "Deine Lautstärke auf 30", "reduziere deine Lautstärke", "erhöhe deine Lautstärke um 20", "sei
   leiser", "mach dich lauter", "du bist zu laut": always the Show's own speaker, by ten points unless
